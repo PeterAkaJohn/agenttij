@@ -234,6 +234,9 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   and a fresh run writes a new one, so the last run's survives; the palette
   offers it, and restoring it rebuilds the groups (measured: 3 panes after the
   resurrection, 6 in two groups after the restore).
+  The boot also decided whether the pane ids in the file were this server's, so a sidebar resurrected inside one boot took itself for a reload and rebuilt nothing.
+  Each session's file now says which server wrote it (`b`, the boot and the server's pid, which is the parent of any command the plugin runs), and a sidebar in another server rebuilds the session from its newest snapshot by itself (`Sidebar::restore_groups`).
+  A `b` line from before the pid names no session; it belongs to the session its file goes on to name, because read as one line for the whole machine, the last file's boot decided for everyone and a reload dropped the groups of any other session.
 - **Keeping a snapshot per run means saying *which* one to restore.** The
   newest is not the best: a run whose grouping had come apart records groups of one
   pane, and restoring that rebuilds a session with nothing tied together - which
@@ -254,20 +257,28 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   template has already filled out is a group of three, and filling it again made
   it a group of five. Measured: two groups of three, killed, resurrected as two
   loose panes, restored to `0,4,5` and `1,2,3`.
+  Which group it stands in for comes from its title, which Zellij keeps across a resurrection and which the sidebar wrote (`format::own_title`): the one pane a session comes back with is whichever group was on screen, and taking it for the first group in the snapshot gave it that group's directory and companions, then built its own group again beside it.
+  So the layout's template must not fill it first either: `fill_first_row` waits until restoring has decided (`groups_restored`).
 - **A resurrected pane has no working directory until you start it.** Zellij
   brings command panes back with `start_suspended true`, and a command that has
   not run has nothing in `/proc` for `get_pane_cwd` to read - so every group is
   unplaceable, and a restore that skips directories already open skipped none of
   them and rebuilt the group already on screen (nine panes where six were wanted).
   Groups whose directory cannot be read count against the remembered ones anyway.
+  A pane standing in for a group is told that group's directory, so it is named and filed by it, and its companions open there rather than where the plugin started; `ask_again` never replaces a known directory with an empty answer.
+  Read as a shell's title, `· api 1/3` is the path `· api 1` and `3`, which is what such a pane used to be called, in a project called `other`.
 - **A session's own sidebar overwrites the thing it should restore.** The groups a
   session has are written to `~/.cache/agenttij/order` whenever they change — so
   after a restart the sidebar in `work` replaces `work`'s four remembered groups
   with the one group Zellij brought back, before anyone can ask for the other
   three. Snapshots are therefore stamped with `/proc/sys/kernel/random/boot_id`:
   this boot's entry for a session is live and replaceable, an earlier boot's is a
-  snapshot, and only earlier ones are offered for restoring. The same stamp is
-  what makes it safe to keep pane ids in that file at all.
+  snapshot, and only earlier ones are offered for restoring. What makes it safe
+  to keep pane ids in that file is the server beside the boot (above).
+- **A snapshot written when a pane moves is written before it is true.**
+  `remember_groups` ran on a pane update, before the rebuild that learns a new group's directory, and a group with no directory is left out of the snapshot.
+  Nothing wrote it again until another pane moved, so a session that built its groups and was then left alone had a snapshot with none of them: measured, two groups and no `w` lines 50 seconds later, and a real session with four groups and none for the 4h40m before its machine restarted.
+  It runs at the end of every rebuild now, writes only when something changed, and not halfway through a restore, which would leave the half as the newest snapshot.
 - **A reload keeps the panes and loses nothing else either, now.** Grouping used
   to go with it — a reload built a `Groups` from nothing, every pane became a group
   of its own, and a group of five came apart into five. The groups are written into

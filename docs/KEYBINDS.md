@@ -153,14 +153,16 @@ Our own snapshot when there is one, and otherwise Zellij's serialized layout for
 that session, whose pane titles are the ones the sidebar wrote - which is why a
 session from long before any of this still says what it was.
 
-Identifying one is not rebuilding it: Zellij keeps a pane's directory only
-sometimes, so an old session resurrects into whatever it saved and no further.
+`Enter` on one resurrects it, and its sidebar rebuilds the groups Zellij did not
+keep from its own snapshot - by itself, parked behind the pane you come back to.
 
 ### Bringing a workspace back
 
-`Alt t` and type `restore`: every workspace the machine remembers is in the
-palette, marked `⊞`, with how many groups it had. `Enter` builds them again — one
-group a second, each in its own directory with its own panes.
+A session that comes back does this on its own (above). To bring a workspace
+into another session, `Alt t` and type `restore`: every workspace the machine
+remembers is in the palette, marked `⊞`, with its projects and how many groups it
+had, and the projects are searchable. `Enter` builds them again - one group a
+second, parked, each in its own directory with its own panes.
 
 The verb is the way in on purpose. A workspace and the session it came from share
 a name, and on that name the session always wins the match (the same letters with

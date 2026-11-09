@@ -47,6 +47,18 @@ const TICK_SECONDS: f64 = 1.0;
 /// backstop for anything that does not.
 const REBUILD_TICKS: u8 = 5;
 
+/// The projects a snapshot's rows were in, once each, in the order it had them.
+fn projects_of(snapshot: &order::Snapshot) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for row in &snapshot.rows {
+        let project = project::display(&row.cwd).to_owned();
+        if !seen.contains(&project) {
+            seen.push(project);
+        }
+    }
+    seen
+}
+
 /// The host's clock, through WASI: no fork, and the clock the hook writes with.
 fn unix_now() -> u64 {
     std::time::SystemTime::now()
@@ -167,7 +179,7 @@ pub struct Sidebar {
     /// written in the ids of the run before - so a session that comes back with
     /// several panes comes back with none of them tied together. Each stands in
     /// for one remembered row, and gets that row's companions opened behind it.
-    filling: Vec<(u32, Vec<String>)>,
+    filling: Vec<(u32, order::Workspace)>,
     /// What the input line is collecting, and what has been typed so far.
     typing: Option<(Field, String)>,
     /// Which git roots each project holds, from before folding hid any of them —
@@ -258,9 +270,11 @@ pub struct Sidebar {
     /// What Zellij remembers about resurrectable sessions, when this instance is
     /// the palette: whether a sidebar was in one, and what it was working on.
     past: Vec<scan::Past>,
-    /// Which boot this is, so a snapshot of this session's rows is told apart
-    /// from the live record of them. Empty until the answer lands.
-    boot: String,
+    /// Which boot and which Zellij server this is: the boot tells a snapshot of
+    /// this session's rows apart from the live record of them, and the server
+    /// says whether the pane ids written down are ours. Empty until the answer
+    /// lands.
+    run: order::Run,
     /// Whether that answer has landed - it may be empty, where there is no
     /// boot id to read, and that is an answer too.
     boot_known: bool,
@@ -533,7 +547,6 @@ impl ZellijPlugin for Sidebar {
                 }
                 self.restore_groups(&here);
                 self.fill_first_row(&here);
-                self.remember_groups();
                 self.tab = snapshot::own_tab(&sessions, self.plugin_id).or(self.tab);
                 if self.own_url.is_none() {
                     self.own_url = snapshot::own_url(&sessions, self.plugin_id);
@@ -950,7 +963,7 @@ impl Sidebar {
             return true;
         }
         if context.get(scan::CONTEXT_KEY).map(String::as_str) == Some(scan::CONTEXT_BOOT) {
-            self.boot = String::from_utf8_lossy(stdout).trim().to_owned();
+            self.run = order::Run::read(&String::from_utf8_lossy(stdout));
             self.boot_known = true;
             self.settle_rows();
             self.rebuild();
@@ -1224,6 +1237,11 @@ impl Sidebar {
         self.publish_rows();
         self.resync_selection();
         self.label_positions();
+        // Last, from what this rebuild learned. Written only when a pane moved,
+        // and before the rows it moved had a directory, it left a session with
+        // two groups and nothing to restore them from, for as long as nothing
+        // else moved - hours, and then the machine restarted.
+        self.remember_groups();
     }
 
     /// Whether this instance is the sidebar that owns the rows. A palette, a
@@ -1320,7 +1338,7 @@ impl Sidebar {
                     // Which one, not just whose: a session keeps a snapshot per
                     // run and they are not equally good.
                     let workspace = format!("{session}@{stamp}");
-                    actions::ask_for_workspace(&self.current_session, self.now, &workspace);
+                    actions::ask_for_workspace(&self.current_session, unix_now(), &workspace);
                     self.leaving = true;
                     set_timeout(0.1);
                     false
@@ -1333,7 +1351,7 @@ impl Sidebar {
                         Some(rest) => format!("{}{rest}", self.home),
                         None => path,
                     };
-                    actions::ask_for_row(&self.current_session, self.now, &path);
+                    actions::ask_for_row(&self.current_session, unix_now(), &path);
                     self.leaving = true;
                     set_timeout(0.1);
                     false
@@ -2094,52 +2112,61 @@ impl Sidebar {
     }
 
     /// Puts back the grouping the file remembers, once, when both it and a real
-    /// pane list have arrived.
+    /// pane list have arrived: by pane id after a reload, and from the snapshot
+    /// after a restart.
     ///
     /// Here rather than where the file lands, because a remembered id means
     /// nothing without the panes to check it against — and `here` is the only
     /// moment those are true.
     fn restore_groups(&mut self, here: &[u32]) {
-        if !self.order_loaded || self.groups_restored || here.is_empty() {
-            return;
-        }
         // The boot id and the arrangement are asked for separately and land in
         // either order. Deciding before the boot id had landed read as "another
         // boot", gave up for good, and the next save wrote the panes ungrouped
         // over what was remembered: a reload took a row of four apart into four.
-        if !self.boot_known {
-            return;
-        }
-        // Pane ids are a boot's business. A file written before the machine
-        // restarted describes panes that no longer exist, and Zellij hands the
-        // same numbers out again — restoring from it would bundle three
-        // unrelated agents into one row. The workspaces above are the part that
-        // survives a restart, by not being ids.
-        if self.boot.is_empty() || self.arrangement.boot != self.boot {
-            self.groups_restored = true;
-            return;
-        }
-        if !self.manages_rows() {
+        if !self.order_loaded
+            || !self.boot_known
+            || self.groups_restored
+            || here.is_empty()
+            || !self.manages_rows()
+        {
             return;
         }
         self.groups_restored = true;
 
-        let Some(remembered) = self.arrangement.groups.get(&self.current_session) else {
-            return;
-        };
-        // Only around panes this session actually has: an id from a session that
-        // is gone would otherwise drag a stranger into a row.
-        let live: Vec<Vec<u32>> = remembered
-            .iter()
-            .map(|members| {
-                members
+        match self.arrangement.runs.get(&self.current_session) {
+            // The first run under this name, as far as anything here knows.
+            None => {}
+            Some(run) if run.is(&self.run) => {
+                // Only around panes this session actually has: an id from a
+                // session that is gone would otherwise drag a stranger into a row.
+                let remembered = self
+                    .arrangement
+                    .groups
+                    .get(&self.current_session)
+                    .cloned()
+                    .unwrap_or_default();
+                let live: Vec<Vec<u32>> = remembered
                     .iter()
-                    .copied()
-                    .filter(|member| here.contains(member))
-                    .collect()
-            })
-            .collect();
-        self.groups.restore(&live);
+                    .map(|members| {
+                        members
+                            .iter()
+                            .copied()
+                            .filter(|member| here.contains(member))
+                            .collect()
+                    })
+                    .collect();
+                self.groups.restore(&live);
+            }
+            // Another server: Zellij resurrected this session, or it was started
+            // again under the name of one that had groups. Its pane ids are
+            // somebody else's - Zellij hands the same numbers out again, and
+            // grouping by them would bundle unrelated panes - and what it had is
+            // the snapshot its last run kept, which is what to come back to.
+            // Waiting to be asked meant coming back to the one pane Zellij keeps
+            // on screen, and knowing to type `restore` in the palette.
+            // The `@` with no stamp after it: a session may have one in its name.
+            Some(_) => self.restore_workspace(&format!("{}@", self.current_session)),
+        }
     }
 
     /// The panes of this session running an agent, by what is in the
@@ -2197,12 +2224,16 @@ impl Sidebar {
                 *running = command;
             }
         }
-        if let Some(cwd) = self.cwds.get_mut(&pane) {
+        // A pane that cannot say keeps what it was known by: a resurrected one
+        // is told its group's directory, and has none of its own until started.
+        if self.cwds.contains_key(&pane) {
             let now = get_pane_cwd(PaneId::Terminal(pane))
                 .map(|cwd| cwd.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            moved |= *cwd != now;
-            *cwd = now;
+            if let Some(cwd) = self.cwds.get_mut(&pane).filter(|_| !now.is_empty()) {
+                moved |= *cwd != now;
+                *cwd = now;
+            }
         }
         moved
     }
@@ -2265,7 +2296,7 @@ impl Sidebar {
             .map(|pane| pane.pane)
             .collect();
         self.restore_groups(&here);
-        self.remember_groups();
+        self.fill_first_row(&here);
     }
 
     /// Keeps the written-down grouping in step with the live one.
@@ -2280,22 +2311,28 @@ impl Sidebar {
         if !self.order_loaded || !self.groups_restored || !self.manages_rows() {
             return;
         }
+        // Not halfway through a restore either: killed then, the half would be
+        // the newest snapshot, and the next run would come back to it.
+        if !self.restoring.is_empty() || !self.filling.is_empty() {
+            return;
+        }
         let rows = self.groups.remember();
         let workspace = self.workspace();
         let mine = |snapshot: &&order::Snapshot| {
             Some(snapshot.stamp) == self.snapshot_at && snapshot.session == self.current_session
         };
+        // Every rebuild asks, so "nothing to keep" has to count as unchanged too,
+        // or a session with no rows to describe writes its file every second.
+        let kept = self.arrangement.workspaces.iter().find(mine);
         let same = self.arrangement.groups.get(&self.current_session) == Some(&rows)
-            && self
-                .arrangement
-                .workspaces
-                .iter()
-                .find(mine)
-                .is_some_and(|snapshot| snapshot.rows == workspace);
+            && kept.map_or(workspace.is_empty(), |snapshot| snapshot.rows == workspace)
+            && self.arrangement.runs.get(&self.current_session) == Some(&self.run);
         if same {
             return;
         }
-        self.arrangement.boot = self.boot.clone();
+        self.arrangement
+            .runs
+            .insert(self.current_session.clone(), self.run.clone());
         self.arrangement
             .groups
             .insert(self.current_session.clone(), rows);
@@ -2305,26 +2342,22 @@ impl Sidebar {
         // alone. That separation is the whole point: a sidebar that started after
         // a restart - of the machine or of the session - must not overwrite the
         // rows it is there to bring back.
-        // Not before the clock has arrived: a snapshot stamped zero sorts last and
-        // is the first thing pruned, which is the opposite of what a snapshot
-        // written a second ago deserves. The ids above are stamped by the file.
-        if self.now == 0 {
-            self.save_order();
-            return;
-        }
         self.arrangement
             .workspaces
             .retain(|snapshot| !mine(&snapshot));
         if !workspace.is_empty() {
+            // The plugin's own clock: the scan's is zero for a sidebar's first
+            // second, and a snapshot stamped zero sorts last and is pruned first.
+            let stamp = unix_now();
             self.arrangement.workspaces.push(order::Snapshot {
-                boot: self.boot.clone(),
+                boot: self.run.boot.clone(),
                 session: self.current_session.clone(),
-                stamp: self.now,
+                stamp,
                 rows: workspace,
             });
             // From here on this run keeps that one up to date rather than
             // starting another.
-            self.snapshot_at = Some(self.now);
+            self.snapshot_at = Some(stamp);
         }
         // Newest first, and only a few: boot ids cannot be put in order, so the
         // stamp is what says which restart was which, and a machine restarts a
@@ -2369,9 +2402,8 @@ impl Sidebar {
             Some((session, stamp)) => (session, stamp.parse::<u64>().ok()),
             None => (workspace, None),
         };
-        // Sorted newest first when written, so the first match is the most
-        // recent — and any snapshot beats the record this session is keeping,
-        // which is the one it already has on screen.
+        // The one asked for, else the newest - and any snapshot beats the record
+        // this session is keeping, which is the one it already has on screen.
         let snapshot = self
             .arrangement
             .workspaces
@@ -2381,9 +2413,13 @@ impl Sidebar {
                     && wanted.is_some_and(|wanted| snapshot.stamp == wanted)
             })
             .or_else(|| {
-                self.arrangement.workspaces.iter().find(|snapshot| {
-                    snapshot.session == workspace && Some(snapshot.stamp) != self.snapshot_at
-                })
+                self.arrangement
+                    .workspaces
+                    .iter()
+                    .filter(|snapshot| {
+                        snapshot.session == workspace && Some(snapshot.stamp) != self.snapshot_at
+                    })
+                    .max_by_key(|snapshot| snapshot.stamp)
             })
             .or_else(|| {
                 self.arrangement
@@ -2395,76 +2431,84 @@ impl Sidebar {
             return;
         };
         // What this session already has, by the directory each row works in, and
-        // the rows nothing can place yet. A remembered row matches one of those
-        // and is not rebuilt: that pane stands in for it.
-        // Counted per row rather than per directory: three rows on one project is
-        // the ordinary shape of working on it, and "that directory is already
-        // open" once skipped all three of them.
+        // the rows nothing can place yet, by the name their title gives.
+        let primaries: Vec<u32> = self.groups.rows().map(|(primary, _)| primary).collect();
         let mut here: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-        let mut strangers: Vec<u32> = Vec::new();
-        for (primary, _) in self.groups.rows() {
-            match self.row_cwd(primary) {
+        let mut strangers: Vec<(u32, Option<String>)> = Vec::new();
+        for primary in primaries {
+            match self.row_cwd(primary).or_else(|| self.read_cwd(primary)) {
                 Some(cwd) => here.entry(cwd).or_default().push(primary),
-                None => strangers.push(primary),
+                None => {
+                    let name = self
+                        .panes
+                        .iter()
+                        .find(|pane| pane.session == self.current_session && pane.pane == primary)
+                        .and_then(|pane| format::own_title(&pane.title))
+                        .map(str::to_owned);
+                    strangers.push((primary, name));
+                }
             }
         }
         // Rows waiting their turn stand in as well. They are built one per tick,
         // so a second ask arriving in between saw none of them and queued the
-        // lot again. Nothing stands *behind* them, so they need no id.
+        // lot again.
         let mut queued: BTreeMap<String, usize> = BTreeMap::new();
         for row in &self.restoring {
             *queued.entry(row.cwd.clone()).or_default() += 1;
         }
 
-        let mut fill: Vec<(u32, Vec<String>)> = Vec::new();
-        let mut wanted: Vec<order::Workspace> = Vec::new();
-        for row in rows {
-            if let Some(waiting) = queued.get_mut(&row.cwd).filter(|waiting| **waiting > 0) {
-                *waiting -= 1;
-                continue;
+        let plan = order::restore(rows, here, strangers, queued, &self.arrangement.names);
+        for (primary, row) in plan.stand_ins {
+            // A pane that cannot say where it works is told, so it is named and
+            // filed by its group's directory until it is started and can.
+            let cwd = self.cwds.entry(primary).or_default();
+            if !cwd.starts_with('/') {
+                cwd.clone_from(&row.cwd);
             }
-            // The row is already here, by its directory or as a pane nothing can
-            // place. Either way that pane *is* this row - so if it came back
-            // alone, it gets this row's companions rather than staying a pane on
-            // its own, which is what a resurrected session looks like.
-            let stands_in = here
-                .get_mut(&row.cwd)
-                .and_then(|primaries| primaries.pop())
-                .or_else(|| strangers.pop());
-            match stands_in {
-                Some(primary) => {
-                    if row.panes.len() > 1 && self.groups.members_of(primary).len() == 1 {
-                        fill.push((primary, row.panes.clone()));
-                    }
-                }
-                None => wanted.push(row),
+            // If it came back alone it gets this row's companions, rather than
+            // staying a pane on its own, which is what a resurrected session
+            // looks like; and those, not the layout's, are the ones it is owed.
+            if row.panes.len() > 1 && self.groups.members_of(primary).len() == 1 {
+                self.filling.push((primary, row));
+                self.filled = true;
             }
         }
-        self.restoring.extend(wanted);
-        self.filling.extend(fill);
+        self.restoring.extend(plan.build);
+    }
+
+    /// Asks where a pane works, keeping the answer only when there is one: a
+    /// command Zellij resurrected has not started, and has nowhere to report.
+    fn read_cwd(&mut self, pane: u32) -> Option<String> {
+        let cwd = get_pane_cwd(PaneId::Terminal(pane))
+            .ok()?
+            .to_string_lossy()
+            .into_owned();
+        cwd.starts_with('/').then(|| {
+            self.cwds.insert(pane, cwd.clone());
+            cwd
+        })
     }
 
     /// One row per tick. Nine panes in a single event is a burst of opens and
     /// hides against a pane list that only refreshes once a second — which is
     /// how the workspace ended up split between two rows the last time
     /// something opened panes faster than Zellij reported them.
+    ///
+    /// Each one parked, so what you came back to stays on screen while the rest
+    /// of the session fills in around it in the list.
     fn restore_next_row(&mut self) {
-        // Filling first: those panes are already on screen, and giving them
-        // their companions is what makes them a row again.
+        // Filling first: those panes are already here, and giving them their
+        // companions is what makes them a row again.
         if !self.filling.is_empty() {
-            let (head, panes) = self.filling.remove(0);
-            for companion in actions::fill_row(head, &panes) {
-                self.groups.add(head, companion);
-            }
-            self.groups.show(head);
-            self.took_slot(head);
+            let (head, row) = self.filling.remove(0);
+            self.park_companions(head, &row.cwd, &row.panes);
             return;
         }
         if self.restoring.is_empty() {
             return;
         }
         let row = self.restoring.remove(0);
-        self.build_row(Some(&row.cwd), &row.panes);
+        self.park_group(&row.cwd, &row.panes);
     }
 
     /// This session's rows as something a restart cannot invalidate: per row, the
@@ -3219,27 +3263,38 @@ impl Sidebar {
                 None => template.push(run.to_owned()),
             }
         }
-        let command = |at: usize| {
-            template
-                .get(at)
-                .map(String::as_str)
-                .filter(|c| !c.is_empty())
-        };
-        let Some(head) = actions::open_background(command(0), cwd) else {
+        let Some(head) = self.park_group(cwd, &template) else {
             return api::error("Zellij opened no pane");
         };
-        self.groups.start(head);
-        self.opened_by_agents.insert(head);
-        for at in 1..template.len() {
-            if let Some(pane) = actions::open_background(command(at), cwd) {
-                self.groups.add_parked(head, pane);
-                self.opened_by_agents.insert(pane);
-            }
-        }
+        self.opened_by_agents
+            .extend(self.groups.members_of(head).iter().copied());
         if show {
             self.show_and_follow(head);
         }
         api::opened(head, head)
+    }
+
+    /// A group opened parked, from a template: nothing flashes on screen and
+    /// focus stays where it was.
+    fn park_group(&mut self, cwd: &str, template: &[String]) -> Option<u32> {
+        let run = template
+            .first()
+            .map(String::as_str)
+            .filter(|c| !c.is_empty());
+        let head = actions::open_background(run, cwd)?;
+        self.groups.start(head);
+        self.park_companions(head, cwd, template);
+        Some(head)
+    }
+
+    /// The rest of a template's panes, parked in the group `head` leads.
+    fn park_companions(&mut self, head: u32, cwd: &str, template: &[String]) {
+        for run in template.iter().skip(1) {
+            let run = Some(run.as_str()).filter(|c| !c.is_empty());
+            if let Some(pane) = actions::open_background(run, cwd) {
+                self.groups.add_parked(head, pane);
+            }
+        }
     }
 
     /// Puts a pane on screen for an agent, and the cursor on its row: the next
@@ -3551,7 +3606,15 @@ impl Sidebar {
     /// already holding the whole row — from doubling it. Both matter: the
     /// manifest carries suppressed panes, so a filled row never reads as one.
     fn fill_first_row(&mut self, here: &[u32]) {
-        if self.filled || !self.manages_rows() || self.config.group.len() < 2 || here.len() != 1 {
+        // Not before restoring has decided: a pane Zellij resurrected is owed its
+        // own group's companions, in its own directory, and filling it from the
+        // layout first opened them wherever the plugin started.
+        if self.filled
+            || !self.groups_restored
+            || !self.manages_rows()
+            || self.config.group.len() < 2
+            || here.len() != 1
+        {
             return;
         }
         self.filled = true;
@@ -3681,16 +3744,7 @@ impl Sidebar {
                     .workspaces
                     .iter()
                     .find(|snapshot| snapshot.session == *name)
-                    .map(|snapshot| {
-                        let mut seen: Vec<String> = Vec::new();
-                        for row in &snapshot.rows {
-                            let project = project::display(&row.cwd).to_owned();
-                            if !seen.contains(&project) {
-                                seen.push(project);
-                            }
-                        }
-                        seen
-                    })
+                    .map(projects_of)
                     .filter(|projects| !projects.is_empty())
                     .or_else(|| past.map(|past| past.projects.clone()))
                     .unwrap_or_default();
@@ -3756,7 +3810,7 @@ impl Sidebar {
                 let live_elsewhere = self.live_sessions.contains(&snapshot.session)
                     && snapshot.session != self.current_session;
                 Some(snapshot.stamp) != self.snapshot_at
-                    && (snapshot.boot != self.boot || !live_elsewhere)
+                    && (snapshot.boot != self.run.boot || !live_elsewhere)
             })
             .collect();
         // Newest first here too. Ours are written in that order, but the file
@@ -3767,6 +3821,7 @@ impl Sidebar {
             .into_iter()
             .map(|snapshot| agenttij_core::jump::Remembered {
                 session: snapshot.session.clone(),
+                projects: projects_of(snapshot),
                 rows: snapshot.rows.len(),
                 age: agenttij_core::format::age(self.now, snapshot.stamp),
                 stamp: snapshot.stamp,

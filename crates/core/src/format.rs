@@ -169,6 +169,48 @@ pub fn pane_title(
     title
 }
 
+/// The row's name, from a title [`pane_title`] wrote.
+///
+/// Zellij keeps a renamed pane's name across a resurrection, and the pane it
+/// brings back cannot say where it works until it is started - so its title is
+/// all there is to call it by. Read as a shell's title, `· api 1/3` is the path
+/// `· api 1` and `3`, which is what the row was called.
+pub fn own_title(title: &str) -> Option<&str> {
+    let (glyph, rest) = title.split_once(' ')?;
+    let ours = [
+        Status::NeedsInput,
+        Status::Unread,
+        Status::Running,
+        Status::Done,
+        Status::Idle,
+        Status::Unknown,
+        Status::Pane,
+    ]
+    .iter()
+    .any(|status| glyph.chars().eq([status.glyph()]));
+    if !ours {
+        return None;
+    }
+    // What changed, then the position: each the last word, when it is one.
+    fn strip(name: &str, is: impl Fn(&str) -> bool) -> &str {
+        match name.rsplit_once(' ') {
+            Some((before, word)) if is(word) => before.trim_end(),
+            _ => name,
+        }
+    }
+    let name = strip(rest.trim_end(), |word| {
+        word.starts_with('+') && word.contains('−')
+    });
+    let name = strip(name, |word| {
+        word.split_once('/').is_some_and(|(at, of)| {
+            [at, of]
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        })
+    });
+    Some(name).filter(|name| !name.is_empty())
+}
+
 /// One line for a status bar: how many agents are in each state, then whoever
 /// most wants you.
 ///
@@ -386,6 +428,27 @@ mod tests {
         assert_eq!(
             pane_title("api", Status::Done, 0, 3, Some((120, 30))),
             "✓ api 1/3 +120−30"
+        );
+    }
+
+    #[test]
+    fn a_title_of_ours_is_read_back_as_the_row_it_names() {
+        for (status, index, count, changed) in [
+            (Status::Pane, 0, 3, None),
+            (Status::Done, 2, 3, Some((120, 30))),
+            (Status::NeedsInput, 0, 1, None),
+            (Status::Idle, 0, 1, Some((1, 0))),
+        ] {
+            let title = pane_title("my api", status, index, count, changed);
+            assert_eq!(own_title(&title), Some("my api"), "{title}");
+        }
+        assert_eq!(own_title("pp@host:~/api"), None);
+        assert_eq!(own_title("~/api 1/3"), None, "no glyph, not ours");
+        assert_eq!(own_title("· "), None);
+        assert_eq!(
+            own_title("· 1/3"),
+            Some("1/3"),
+            "a name is never only a position"
         );
     }
 

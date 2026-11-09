@@ -17,7 +17,7 @@ const NAMED: &str = "n";
 const HOST: &str = "h";
 /// One row's panes, so a reload does not cost you the grouping.
 const GROUP: &str = "g";
-/// Which boot the file was written in.
+/// Which Zellij server the file was written from.
 const BOOT: &str = "b";
 /// A name this session used to have. Panes keep the one they were born with, so
 /// a renamed session has agents reporting under both.
@@ -39,10 +39,11 @@ pub struct Arrangement {
     /// roots under one name are one project — which is how a front end and a
     /// back end in separate repositories become the thing you actually work on.
     pub names: BTreeMap<String, String>,
-    /// The boot this file was last written in. The `groups` below are pane ids,
-    /// which only mean anything within one — a sidebar that reads a file from an
-    /// earlier boot throws them away rather than grouping strangers.
-    pub boot: String,
+    /// The server each session's file was last written from. The `groups` below
+    /// are pane ids, which only mean anything to the server that handed them
+    /// out: a sidebar in another one throws them away rather than grouping
+    /// strangers, and rebuilds the session from its `workspaces` instead.
+    pub runs: BTreeMap<String, Run>,
     /// Which panes make up each row, by the session they live in.
     ///
     /// A reload builds a `Groups` from nothing, and every pane then becomes a row
@@ -81,6 +82,34 @@ pub struct Arrangement {
     pub hosts: BTreeMap<String, Vec<String>>,
 }
 
+/// One run of a Zellij server: the machine's boot and the server's pid.
+///
+/// The boot alone was what decided this, and a session killed and resurrected
+/// inside one boot came back to pane ids that meant nothing - and to a sidebar
+/// that took itself for a reload, so nothing rebuilt the groups it had lost.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Run {
+    pub boot: String,
+    pub server: String,
+}
+
+impl Run {
+    /// What `scan::boot_command` printed: the boot id, then the server's pid.
+    pub fn read(text: &str) -> Self {
+        let mut lines = text.lines().map(str::trim);
+        Self {
+            boot: lines.next().unwrap_or_default().to_owned(),
+            server: lines.next().unwrap_or_default().to_owned(),
+        }
+    }
+
+    /// Whether `now` is the server this was written from. A record from before
+    /// the pid was kept is taken at its boot's word, as it always was.
+    pub fn is(&self, now: &Run) -> bool {
+        self.boot == now.boot && (self.server.is_empty() || self.server == now.server)
+    }
+}
+
 /// One session's rows, as they were during one boot.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
@@ -101,6 +130,64 @@ pub struct Workspace {
     /// What ran in each pane, in the order they sat in the row. An empty entry is
     /// a plain shell, the same as in a layout's `group`.
     pub panes: Vec<String>,
+}
+
+/// What bringing a snapshot back takes: the panes already here that stand in for
+/// one of its rows, and the rows that have to be built.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Restore {
+    pub stand_ins: Vec<(u32, Workspace)>,
+    pub build: Vec<Workspace>,
+}
+
+/// Matches a snapshot's rows against what the session already has.
+///
+/// `here` holds the rows already open by the directory each works in, counted
+/// per row: three rows on one project is the ordinary shape of working on it,
+/// and "that directory is open" once skipped all three. `strangers` are rows
+/// nothing can place - a command pane Zellij resurrected has no directory until
+/// it is started - with the name their title gives, where the sidebar wrote it.
+/// `queued` counts the rows already waiting to be built, which a second ask
+/// arriving between two of them would otherwise queue again.
+///
+/// A named stranger stands in only for a row that name fits: the one pane a
+/// session comes back with is whichever group was on screen, and taking it for
+/// the first row gave it that row's directory and companions, then built its own
+/// row again beside it.
+pub fn restore(
+    rows: Vec<Workspace>,
+    mut here: BTreeMap<String, Vec<u32>>,
+    mut strangers: Vec<(u32, Option<String>)>,
+    mut queued: BTreeMap<String, usize>,
+    names: &BTreeMap<String, String>,
+) -> Restore {
+    let mut out = Restore::default();
+    let mut left = Vec::new();
+    for row in rows {
+        if let Some(waiting) = queued.get_mut(&row.cwd).filter(|waiting| **waiting > 0) {
+            *waiting -= 1;
+            continue;
+        }
+        if let Some(primary) = here.get_mut(&row.cwd).and_then(Vec::pop) {
+            out.stand_ins.push((primary, row));
+            continue;
+        }
+        let named = strangers.iter().position(|(_, name)| {
+            name.as_deref()
+                .is_some_and(|name| crate::project::could_be(&row.cwd, name, names))
+        });
+        match named {
+            Some(at) => out.stand_ins.push((strangers.remove(at).0, row)),
+            None => left.push(row),
+        }
+    }
+    for row in left {
+        match strangers.iter().position(|(_, name)| name.is_none()) {
+            Some(at) => out.stand_ins.push((strangers.remove(at).0, row)),
+            None => out.build.push(row),
+        }
+    }
+    out
 }
 
 /// The order, as a file.
@@ -134,13 +221,17 @@ pub fn encode(arrangement: &Arrangement) -> String {
     out
 }
 
-/// What belongs to one session: the boot its pane ids came from, its rows both
-/// ways, and the machines it watches. Its own file, so no other sidebar can
+/// What belongs to one session: the server its pane ids came from, its rows
+/// both ways, and the machines it watches. Its own file, so no other sidebar can
 /// write over it.
 pub fn encode_session(arrangement: &Arrangement, session: &str) -> String {
     let mut out = String::new();
-    if !arrangement.boot.is_empty() {
-        out.push_str(&format!("{BOOT}\t{}\n", arrangement.boot));
+    // The boot stays first, where a sidebar from before the pid reads it.
+    if let Some(run) = arrangement.runs.get(session) {
+        out.push_str(&format!(
+            "{BOOT}\t{}\t{session}\t{}\n",
+            run.boot, run.server
+        ));
     }
     if let Some(rows) = arrangement.groups.get(session) {
         for members in rows.iter().filter(|members| members.len() > 1) {
@@ -181,6 +272,19 @@ pub fn encode_session(arrangement: &Arrangement, session: &str) -> String {
 /// half-written file should cost you an arrangement, not a working sidebar.
 pub fn decode(text: &str) -> Arrangement {
     let mut out = Arrangement::default();
+    // A `b` line from before it named its session. It came first in that
+    // session's file, so it belongs to the session the next line names - read
+    // as one for the whole machine, the last file's boot decided for every
+    // session, and a reload dropped the groups of any other.
+    let mut unnamed: Option<String> = None;
+    let claim = |out: &mut Arrangement, unnamed: &mut Option<String>, session: &str| {
+        if let Some(boot) = unnamed.take().filter(|_| !session.is_empty()) {
+            out.runs.entry(session.to_owned()).or_insert(Run {
+                boot,
+                server: String::new(),
+            });
+        }
+    };
 
     for line in text.lines() {
         let mut fields = line.split('\t');
@@ -200,6 +304,7 @@ pub fn decode(text: &str) -> Arrangement {
                 let (Some(session), Some(was)) = (fields.next(), fields.next()) else {
                     continue;
                 };
+                claim(&mut out, &mut unnamed, session);
                 if !session.is_empty() && !was.is_empty() && session != was {
                     out.aliases
                         .entry(session.to_owned())
@@ -214,6 +319,7 @@ pub fn decode(text: &str) -> Arrangement {
                 let (Some(session), Some(host)) = (fields.next(), fields.next()) else {
                     continue;
                 };
+                claim(&mut out, &mut unnamed, session);
                 if !session.is_empty() && !host.is_empty() {
                     out.hosts
                         .entry(session.to_owned())
@@ -222,7 +328,15 @@ pub fn decode(text: &str) -> Arrangement {
                 }
             }
             Some(BOOT) => {
-                out.boot = fields.next().unwrap_or_default().trim().to_owned();
+                let boot = fields.next().unwrap_or_default().trim().to_owned();
+                match fields.next().filter(|session| !session.is_empty()) {
+                    Some(session) => {
+                        let server = fields.next().unwrap_or_default().trim().to_owned();
+                        out.runs.insert(session.to_owned(), Run { boot, server });
+                        unnamed = None;
+                    }
+                    None => unnamed = Some(boot),
+                }
             }
             Some(WORK) => {
                 let (Some(boot), Some(stamp), Some(session), Some(cwd)) =
@@ -233,23 +347,23 @@ pub fn decode(text: &str) -> Arrangement {
                 // Every remaining field is a pane. A row with none is a row that
                 // cannot be rebuilt, so it is not one.
                 let panes: Vec<String> = fields.map(str::to_owned).collect();
+                claim(&mut out, &mut unnamed, session);
                 if session.is_empty() || !cwd.starts_with('/') || panes.is_empty() {
                     continue;
                 }
+                let stamp = stamp.trim().parse().unwrap_or_default();
                 let row = Workspace {
                     cwd: cwd.to_owned(),
                     panes,
                 };
-                match out
-                    .workspaces
-                    .iter_mut()
-                    .find(|snapshot| snapshot.boot == boot && snapshot.session == session)
-                {
+                match out.workspaces.iter_mut().find(|snapshot| {
+                    snapshot.boot == boot && snapshot.session == session && snapshot.stamp == stamp
+                }) {
                     Some(snapshot) => snapshot.rows.push(row),
                     None => out.workspaces.push(Snapshot {
                         boot: boot.to_owned(),
                         session: session.to_owned(),
-                        stamp: stamp.trim().parse().unwrap_or_default(),
+                        stamp,
                         rows: vec![row],
                     }),
                 }
@@ -258,6 +372,7 @@ pub fn decode(text: &str) -> Arrangement {
                 let (Some(session), Some(members)) = (fields.next(), fields.next()) else {
                     continue;
                 };
+                claim(&mut out, &mut unnamed, session);
                 // A row of one is not a row; a member that is not a number takes
                 // its own line down and nothing else.
                 let members: Vec<u32> = members
@@ -369,7 +484,13 @@ mod tests {
                 "main".to_owned(),
                 vec!["dev1".to_owned(), "build2".to_owned()],
             )]),
-            boot: "b1".to_owned(),
+            runs: BTreeMap::from([(
+                "main".to_owned(),
+                Run {
+                    boot: "b1".to_owned(),
+                    server: "4242".to_owned(),
+                },
+            )]),
             aliases: BTreeMap::from([("main".to_owned(), vec!["sparkling-duck".to_owned()])]),
             groups: BTreeMap::from([("main".to_owned(), vec![vec![3, 4, 9]])]),
             workspaces: vec![Snapshot {
@@ -412,7 +533,8 @@ mod tests {
              w\tb1\t100\tmain\t/home/pp/nothing\n\
              w\tb1\t100\tmain\trelative\tclaude\n\
              w\tb1\t100\t\t/home/pp/api\tclaude\n\
-             w\tb2\t200\tmain\t/home/pp/api\tclaude\n",
+             w\tb2\t200\tmain\t/home/pp/api\tclaude\n\
+             w\tb2\t300\tmain\t/home/pp/web\tclaude\n",
         );
 
         let first = &arrangement.workspaces[0];
@@ -425,9 +547,13 @@ mod tests {
         assert_eq!(first.rows[0].cwd, "/home/pp/api");
         assert_eq!(first.rows[0].panes, vec!["claude", "", "lazygit"]);
         assert_eq!(first.rows[1].panes, vec!["nvim"]);
-        // The same session in another boot is another snapshot, not more rows.
-        assert_eq!(arrangement.workspaces.len(), 2);
+        // The same session in another boot is another snapshot, not more rows,
+        // and so is another run in the same boot: a session killed and
+        // resurrected keeps the run before's snapshot beside its own.
+        assert_eq!(arrangement.workspaces.len(), 3);
         assert_eq!(arrangement.workspaces[1].boot, "b2");
+        assert_eq!(arrangement.workspaces[2].stamp, 300);
+        assert_eq!(arrangement.workspaces[2].rows.len(), 1);
     }
 
     /// A renamed session has agents reporting under the name they were born with.
@@ -444,9 +570,93 @@ mod tests {
     }
 
     #[test]
-    fn the_file_says_which_boot_wrote_it() {
-        assert_eq!(decode("b\t46eb51b9\n").boot, "46eb51b9");
-        assert!(decode("g\tmain\t1,2\n").boot.is_empty());
+    fn each_file_says_which_server_wrote_it() {
+        let run = |boot: &str, server: &str| Run {
+            boot: boot.to_owned(),
+            server: server.to_owned(),
+        };
+        let both = decode("b\tB1\tmain\t41\ng\tmain\t1,2\nb\tB0\tother\t7\n");
+        assert_eq!(both.runs["main"], run("B1", "41"));
+        assert_eq!(
+            both.runs["other"],
+            run("B0", "7"),
+            "not the last one for all"
+        );
+
+        // From before the pid: the boot alone, belonging to the session its
+        // file goes on to name. One naming nobody belongs to nobody.
+        let old = decode("b\tB1\ng\tmain\t1,2\nb\tB2\nb\tB3\nw\tB3\t100\tother\t/x\tclaude\n");
+        assert_eq!(old.runs["main"], run("B1", ""));
+        assert_eq!(old.runs["other"], run("B3", ""));
+        assert_eq!(old.runs.len(), 2);
+        assert!(decode("g\tmain\t1,2\n").runs.is_empty());
+
+        let now = run("B1", "41");
+        assert!(run("B1", "41").is(&now));
+        assert!(!run("B1", "40").is(&now), "resurrected inside one boot");
+        assert!(!run("B0", "41").is(&now), "rebooted");
+        assert!(run("B1", "").is(&now), "an old record, at its boot's word");
+        assert_eq!(Run::read("B1\n41\n"), now);
+        assert_eq!(Run::read("\n41\n"), run("", "41"), "no boot id to read");
+    }
+
+    #[test]
+    fn a_snapshot_comes_back_around_what_is_already_here() {
+        let row = |cwd: &str| Workspace {
+            cwd: cwd.to_owned(),
+            panes: vec!["claude".to_owned(), String::new()],
+        };
+        let rows = vec![
+            row("/w/api"),
+            row("/w/api"),
+            row("/w/web/src"),
+            row("/w/docs"),
+        ];
+        let here = BTreeMap::from([("/w/api".to_owned(), vec![4])]);
+        let none = BTreeMap::new();
+
+        // The resurrected pane was the `web` group's: it is that one, wherever
+        // the snapshot lists it.
+        let back = restore(
+            rows.clone(),
+            here.clone(),
+            vec![(9, Some("web".to_owned()))],
+            BTreeMap::new(),
+            &none,
+        );
+        assert_eq!(
+            back.stand_ins,
+            vec![(4, row("/w/api")), (9, row("/w/web/src"))]
+        );
+        assert_eq!(back.build, vec![row("/w/api"), row("/w/docs")]);
+
+        // A title the sidebar never wrote says nothing, so it is anyone's; a
+        // name that fits no row is not.
+        let back = restore(
+            rows.clone(),
+            here.clone(),
+            vec![(9, None), (8, Some("elsewhere".to_owned()))],
+            BTreeMap::new(),
+            &none,
+        );
+        assert_eq!(back.stand_ins[1], (9, row("/w/api")));
+        assert_eq!(back.build, vec![row("/w/web/src"), row("/w/docs")]);
+
+        // What you called a project is a name too.
+        let named = BTreeMap::from([("/w/docs".to_owned(), "manual".to_owned())]);
+        let back = restore(
+            rows.clone(),
+            BTreeMap::new(),
+            vec![(9, Some("manual".to_owned()))],
+            BTreeMap::new(),
+            &named,
+        );
+        assert_eq!(back.stand_ins, vec![(9, row("/w/docs"))]);
+
+        // Rows already waiting are not queued twice.
+        let queued = BTreeMap::from([("/w/api".to_owned(), 2)]);
+        let back = restore(rows, BTreeMap::new(), Vec::new(), queued, &none);
+        assert_eq!(back.build, vec![row("/w/web/src"), row("/w/docs")]);
     }
 
     #[test]

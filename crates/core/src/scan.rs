@@ -377,17 +377,20 @@ pub fn looks_generated(name: &str) -> bool {
     word(left) && word(right)
 }
 
-/// Which boot this is.
+/// Which boot this is, and which Zellij server: one line each, read by
+/// `order::Run::read`.
 ///
 /// A workspace written down *this* boot is the live state of a session that is
 /// still running; one from an earlier boot is a snapshot worth restoring. Pane
-/// ids are the same story, one boot at a time. Linux keeps this in a file; a
-/// system without it gets an empty string, and everything is then treated as
-/// this boot, which is what the plugin did before any of this existed.
-pub fn boot_command() -> [String; 2] {
+/// ids belong to one server, and a session resurrected inside a boot has a new
+/// one - the server is this command's parent, since Zellij runs it itself.
+/// Linux keeps the boot in a file; a system without it gets an empty line.
+pub fn boot_command() -> [String; 3] {
     [
-        "cat".to_owned(),
-        "/proc/sys/kernel/random/boot_id".to_owned(),
+        "sh".to_owned(),
+        "-c".to_owned(),
+        "printf '%s\\n%s\\n' \"$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\" \"$PPID\""
+            .to_owned(),
     ]
 }
 
@@ -1249,6 +1252,20 @@ mod tests {
         assert_eq!(scan.seen.get(&("main".to_owned(), 3)), Some(&1_754_400_123));
         assert!(scan.agents.is_empty(), "a look is not an agent");
         assert!(SCAN_SCRIPT.contains("*.seen"), "and the scan reads them");
+    }
+
+    #[test]
+    fn the_server_is_whoever_ran_the_command() {
+        let command = boot_command();
+        let out = std::process::Command::new(&command[0])
+            .args(&command[1..])
+            .output()
+            .expect("sh runs");
+        let run = crate::order::Run::read(&String::from_utf8_lossy(&out.stdout));
+        assert_eq!(run.server, std::process::id().to_string());
+        if std::path::Path::new("/proc/sys/kernel/random/boot_id").exists() {
+            assert_eq!(run.boot.len(), 36, "{run:?}");
+        }
     }
 
     #[test]

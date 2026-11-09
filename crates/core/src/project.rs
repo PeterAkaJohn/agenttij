@@ -45,6 +45,19 @@ pub fn display(key: &str) -> &str {
     key.rsplit('/').find(|part| !part.is_empty()).unwrap_or(key)
 }
 
+/// Whether a row working in `cwd` could be the one called `name` on screen:
+/// the name is a directory on its path - a project's root sits above where its
+/// rows work - or what you called a project that path is in.
+pub fn could_be(cwd: &str, name: &str, names: &BTreeMap<String, String>) -> bool {
+    cwd.split('/').any(|part| part == name)
+        || names.iter().any(|(root, called)| {
+            called == name
+                && cwd
+                    .strip_prefix(root.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+}
+
 /// Splices a header above each set of rows sharing a project, and drops the rows
 /// of folded ones.
 ///

@@ -1,0 +1,24 @@
+# A session killed the way a reboot kills it comes back with every group, not
+# only the pane Zellij kept on screen: the sidebar rebuilds the rest from its
+# snapshot without being asked.
+# Zellij saves a session only once it differs from its layout - a command on
+# screen does - and on a timer, which is short here.
+start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1'
+sh 'mkdir web'
+keys '\033l'
+wait focus=terminal_0
+keys 'agenttij group new --cwd $AGENTTIJ_SESSION_DIR/web --show\r'
+wait terminals=6 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *'
+# Written down once the groups exist, not on the next pane to move: a session
+# left alone after building them had nothing to come back to.
+sh 'for i in 1 2 3 4 5 6; do [ "$(grep -c "^w" cache/agenttij/sessions/*)" = 2 ] && exit 0; sleep 1; done; cat cache/agenttij/sessions/*; exit 1'
+sleep 2
+restart
+wait terminals=6 --timeout 15
+# The pane Zellij brought back is the `web` group's, and cannot say where it
+# works until it is started: it stands in for that group by the name in its
+# title - not for whichever group the snapshot lists first, and not as `3`, the
+# end of that title read as a path.
+wait 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *' 'drawn.sidebar!=*· 3 *' title.slot='* web 1/3'
+# Its companions open where that group worked, not where the plugin started.
+sh 'd=$(pwd); n=0; for p in $(pgrep -P "$(pgrep -f "^[^ ]*zellij --server $d/sock/")"); do [ "$(readlink /proc/$p/cwd)" = "$d/web" ] && n=$((n+1)); done; [ $n = 2 ]'

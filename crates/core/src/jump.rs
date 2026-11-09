@@ -49,6 +49,8 @@ pub struct Dead {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Remembered {
     pub session: String,
+    /// The projects its rows were in, which is what you remember it by.
+    pub projects: Vec<String>,
     pub rows: usize,
     pub age: String,
     /// When it was taken, which is what picks it out of the several a session
@@ -97,17 +99,22 @@ pub fn workspaces(remembered: &[Remembered]) -> Vec<Entry> {
                     1 => "1 group".to_owned(),
                     many => format!("{many} groups"),
                 };
-                match workspace.age.is_empty() {
-                    true => rows,
-                    false => format!("{rows} · {}", workspace.age),
-                }
+                [workspace.projects.join(" "), rows, workspace.age.clone()]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
             },
             // The verb first, because a workspace and the session it came from
             // share a name — and on that name the session wins, every time: the
             // same match with a shorter string behind it. Typing `restore` is
             // therefore the way to these, and typing the name is the way to the
             // session, which is the right way round.
-            search: format!("restore {} workspace groups", workspace.session),
+            search: format!(
+                "restore {} workspace groups {}",
+                workspace.session,
+                workspace.projects.join(" ")
+            ),
             target: Target::Workspace {
                 session: workspace.session.clone(),
                 stamp: workspace.stamp,
@@ -427,6 +434,7 @@ mod tests {
     fn a_workspace_is_offered_by_name_and_size() {
         let remembered = |session: &str, rows: usize, age: &str| Remembered {
             session: session.to_owned(),
+            projects: Vec::new(),
             rows,
             age: age.to_owned(),
             stamp: 1_700_000_000,
@@ -458,6 +466,13 @@ mod tests {
             score(&session.search, "restore").is_none(),
             "a session is not somewhere to restore"
         );
+
+        // An animal name says nothing a week later; the projects do.
+        let mut known = remembered("quadratic-donkey", 4, "2h");
+        known.projects = vec!["contentchef".to_owned(), "agenttij".to_owned()];
+        let entry = &workspaces(&[known])[0];
+        assert_eq!(entry.context, "contentchef agenttij · 4 groups · 2h");
+        assert!(score(&entry.search, "restore contentchef").is_some());
     }
 
     #[test]

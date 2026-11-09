@@ -249,20 +249,30 @@ zj() {
 ### Come back after a restart
 
 With `session_serialization true` in your Zellij config, a reboot leaves your sessions listed as `EXITED - attach to resurrect`.
-`zellij attach <name>` brings back every pane that was on screen, in its directory, with its command, waiting for `Enter`.
+`zellij attach <name>` brings the session back, with every group it had:
 
-What Zellij cannot bring back is what was parked: it does not save suppressed panes.
+```sh
+zellij attach contentchef
+```
+
+Zellij itself only brings back the pane that was on screen, in its directory, with its command, waiting for `Enter`: it does not save parked panes.
 So agenttij keeps its own record of each session's groups, the directory each worked in and the programs its panes ran, in `~/.cache/agenttij/sessions/<name>`.
-In the jump palette, type `restore`:
+When a session comes back in a new Zellij server, its sidebar rebuilds the groups from that record by itself, one a second, parked behind the pane you were looking at.
+The pane Zellij brought back keeps its place: it is the group it was on screen for, and gets that group's other panes.
 
-```
-⊞ contentchef      4 groups · 2h
-⊞ agenttij         2 groups
-```
-
-Picking one rebuilds those groups, one a second, each in its own directory with its own panes.
-Groups already open are skipped, counted rather than merely matched, so three groups on one project restore two when one is already there.
+The same happens when Zellij had nothing to resurrect and you start a session with that name again, which is what the `zj` function above does.
 Program arguments are not kept, because a pane only reports the program it runs: `nvim +42 file` comes back as `nvim`.
+
+To bring a workspace into another session instead, type `restore` in the jump palette:
+
+```
+⊞ quadratic-donkey   contentchef agenttij · 4 groups · 2h
+⊞ adept-petunia      agenttij · 2 groups · 3d
+```
+
+Each session keeps its last few snapshots, so the same name can appear more than once; the projects, the group counts and the ages tell them apart.
+Picking one rebuilds those groups beside the ones you have.
+Groups already open are skipped, counted rather than merely matched, so three groups on one project restore two when one is already there.
 
 The palette also says what each old session was working on, so you are not guessing from animal names:
 

@@ -208,8 +208,12 @@ pub fn list_panes(panes: &[PaneSnapshot], listed: &[Agent], session: &str) -> Ve
 /// Squeezes a pane title into something that fits a sidebar.
 ///
 /// Titles are often a shell's `user@host:~/path/to/dir`, where the only useful
-/// part is the last path segment.
+/// part is the last path segment - except one the sidebar wrote, which already
+/// says what the row is called.
 pub fn short_title(title: &str) -> String {
+    if let Some(name) = crate::format::own_title(title) {
+        return name.to_owned();
+    }
     let trimmed = title.trim().trim_end_matches('/');
     let tail = trimmed
         .rsplit_once('/')
@@ -600,6 +604,7 @@ mod tests {
         assert_eq!(short_title("~/personal/agenttij/"), "agenttij");
         assert_eq!(short_title("nvim ."), "nvim .");
         assert_eq!(short_title("zsh"), "zsh");
+        assert_eq!(short_title("· agenttij 1/3"), "agenttij", "not `3`");
         assert_eq!(short_title(""), "");
     }
 

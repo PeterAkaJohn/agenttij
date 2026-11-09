@@ -33,7 +33,7 @@ Measured, not assumed, and every idea below is bent around them.
 - **Reach**: ssh hosts, a controller on the machines you watch, handoff (`o`), flipping back across sessions (`B`).
 - **The palette** (`/`, `Alt t`): every group, project, session, host and resurrectable session; and the directory picker (`G`), which is the project launcher.
 - **The bar** and **notify**: a bar with `notify` set is the notifier, so there is no separate plugin for it.
-- **Workspaces that outlive the machine**: a snapshot per run, restored from the palette.
+- **Workspaces that outlive the machine**: a snapshot per run, rebuilt by the session itself when it comes back, or from the palette into another.
 - **Unread finished work**: `●` until the group has been on screen with someone looking, or peeked at.
 - **What an agent left uncommitted**, `+120−30`, counted by the hook when it finishes.
 - **Worktree groups** (`w`, `Alt w`): a new group in a fresh git worktree, let go of when the group closes unless it holds work.
