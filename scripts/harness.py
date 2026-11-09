@@ -8,6 +8,7 @@
     harness.py expect <session> <check>...
     harness.py wait <session> <check>... [--timeout 10]
     harness.py reload <session>
+    harness.py restart <session>            killed and resurrected, as after a reboot
     harness.py report <session> <pane> <status> [--cwd DIR]   what the hook says
     harness.py sh <session> <script>        runs in the session's directory
     harness.py pipe <session> <name> [payload]  `zellij pipe`, to no plugin in particular
@@ -356,22 +357,9 @@ def start(a):
     helper("zellij-keybinds.py", "install", d / "config.kdl", url, *BINDS, next(iter(groups), ""))
     helper("grant-permissions.py", "grant", d / "cache/zellij/permissions.kdl", wasm)
 
-    fifo = d / "keys"
-    os.mkfifo(fifo)
-    reader = os.open(fifo, os.O_RDWR)
-    cols, rows = a.size.split("x")
-    command = (f"stty cols {cols} rows {rows}; exec zellij -s {shlex.quote(a.session)} "
-               f"-n {shlex.quote(str(d / 'layout.kdl'))}")
-    client = subprocess.Popen(
-        ["script", "-qfc", command, str(d / "client.out")],
-        stdin=reader,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=env(a.session),
-        start_new_session=True,
-    )
-    os.close(reader)
-    (d / "meta.json").write_text(json.dumps({"client": client.pid, "url": url, "size": a.size}))
+    os.mkfifo(d / "keys")
+    client = launch(a.session, a.size, f"-s {shlex.quote(a.session)} -n {shlex.quote(str(d / 'layout.kdl'))}")
+    (d / "meta.json").write_text(json.dumps({"client": client, "url": url, "size": a.size}))
 
     if not settle(a.session, ["where.sidebar=tiled", "title.sidebar!=*.wasm*"], 20, quiet=True):
         show(snapshot(a.session))
@@ -382,6 +370,65 @@ def start(a):
         raise Failed(f"{a.session}: the sidebar never came up")
     print(f"{a.session} up, raw client output in {d / 'client.out'}")
     show(snapshot(a.session))
+
+
+def launch(session, size, arguments):
+    """A client reading the session's key pipe, with its raw output kept."""
+    d = home(session)
+    reader = os.open(d / "keys", os.O_RDWR)
+    cols, rows = size.split("x")
+    client = subprocess.Popen(
+        ["script", "-qfc", f"stty cols {cols} rows {rows}; exec zellij {arguments}",
+         str(d / "client.out")],
+        stdin=reader,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env(session),
+        start_new_session=True,
+    )
+    os.close(reader)
+    return client.pid
+
+
+def restart(a):
+    """Kills the session the way a crash or a reboot would, and attaches to it
+    again, so Zellij resurrects it from what it saved. A SIGKILL and not
+    `kill-session`, which deletes what a resurrection needs as the server exits.
+    Zellij saves on a timer (`serialization_interval`), so a scenario sets that
+    short and waits it out."""
+    d = home(a.session)
+    m = meta(a.session)
+    server = server_pid(a.session)
+    if server:
+        os.kill(server, signal.SIGKILL)
+    try:
+        os.killpg(m["client"], signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    # The old client too: its `script` wrapper writing its last words into
+    # client.out after the new one starts left them in the screen replay.
+    deadline = time.time() + 10
+    while time.time() < deadline and (server_pid(a.session) or running(m["client"])):
+        time.sleep(0.2)
+    m["client"] = launch(a.session, m["size"], f"attach {shlex.quote(a.session)}")
+    (d / "meta.json").write_text(json.dumps(m))
+    if not settle(a.session, ["where.sidebar=tiled", "title.sidebar!=*.wasm*"], 20, quiet=True):
+        show(snapshot(a.session))
+        raise Failed(f"{a.session}: the sidebar never came back")
+    show(snapshot(a.session))
+
+
+def server_pid(session):
+    sock = f"{home(session)}/sock/"
+    return next((pid for pid, (_, cmd) in processes().items() if "--server" in cmd and sock in cmd), None)
+
+
+def running(pid):
+    """Whether a process is alive, counting one nobody has reaped as gone."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
 
 
 # An escape sequence, or a run of text between them.
@@ -685,6 +732,7 @@ def build_parser():
     w = command("wait", lambda a: settle(a.session, a.checks, a.timeout), ("checks", "+"))
     w.add_argument("--timeout", type=float, default=10)
     command("reload", reload)
+    command("restart", restart)
     r = command("report", report, ("pane", None), ("status", None))
     r.add_argument("--cwd", default=str(REPO),
                    help="where the agent works, relative to the session's directory")
