@@ -1,0 +1,21 @@
+# Two agents on one project come back from a reboot each in its own
+# conversation. Both rows have the same name, so the pane Zellij brings back is
+# told apart by what it runs: taken for the other row, its conversation was
+# resumed twice and the other's not at all. `sleep` stands in for
+# `claude --resume`, and the numbers for its session ids.
+start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1'
+keys '\033l'
+wait focus=terminal_0
+keys '\033g'
+wait terminals=6 focus=slot title.slot='· agenttij 1/3'
+sh 'echo "{}" > 700.jsonl && echo "{}" > 701.jsonl'
+report terminal_0 done --resume sleep --conversation 700
+report terminal_3 done --resume sleep --conversation 701
+sh 'for i in 1 2 3 4 5 6; do grep -q "	sleep 700	" cache/agenttij/sessions/* && grep -q "	sleep 701	" cache/agenttij/sessions/* && exit 0; sleep 1; done; cat cache/agenttij/sessions/*; exit 1'
+sh 'for i in 1 2 3 4 5 6; do grep -qs "args \"701\"" cache/zellij/*/session_info/*/session-layout.kdl && exit 0; sleep 1; done; exit 1'
+restart --reboot
+wait terminals=6 --timeout 15
+# The row behind is rebuilt in its own conversation; the one on screen waits
+# for Enter in its own, so nothing runs it yet.
+sh 'd=$(pwd); for i in 1 2 3 4 5 6; do for p in $(pgrep -P "$(pgrep -f "^[^ ]*zellij --server $d/sock/")"); do case "$(tr "\0" " " </proc/$p/cmdline)" in *"sleep 700"*) exit 0 ;; esac; done; sleep 1; done; exit 1'
+sh 'd=$(pwd); for p in $(pgrep -P "$(pgrep -f "^[^ ]*zellij --server $d/sock/")"); do case "$(tr "\0" " " </proc/$p/cmdline)" in *"sleep 701"*) exit 1 ;; esac; done'

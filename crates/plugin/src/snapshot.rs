@@ -26,6 +26,7 @@ pub fn panes(sessions: &[SessionInfo]) -> Vec<PaneSnapshot> {
                         suppressed: pane.is_suppressed,
                         floating: pane.is_floating,
                         program: program(pane),
+                        command: pane.terminal_command.clone().unwrap_or_default(),
                     })
             })
         })

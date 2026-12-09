@@ -263,6 +263,9 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   it a group of five. Measured: two groups of three, killed, resurrected as two
   loose panes, restored to `0,4,5` and `1,2,3`.
   Which group it stands in for comes from its title, which Zellij keeps across a resurrection and which the sidebar wrote (`format::own_title`): the one pane a session comes back with is whichever group was on screen, and taking it for the first group in the snapshot gave it that group's directory and companions, then built its own group again beside it.
+  Two groups on one project share a title, though, so what the pane was brought back running comes first: `claude --resume <id>` names its group exactly (`PaneInfo.terminal_command`).
+  Measured with two real agents in one repository, killed with SIGTERM as a shutdown does: the second's conversation was resumed twice and the first's not at all.
+  Claude Code runs its `SessionEnd` hook on that SIGTERM, but by then the server is gone, so neither the sidebar's snapshot nor Zellij's layout loses the conversation.
   So the layout's template must not fill it first either: `fill_first_row` waits until restoring has decided (`groups_restored`).
 - **A resurrected pane has no working directory until you start it.** Zellij
   brings command panes back with `start_suspended true`, and a command that has

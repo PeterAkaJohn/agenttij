@@ -31,6 +31,10 @@ pub struct PaneSnapshot {
     /// (unix seconds). Bound to the pane rather than to a file named after the
     /// session, so it survives a rename and needs no hook.
     pub program: Option<(Status, u64)>,
+    /// What Zellij started it running, for a command pane; empty otherwise. A
+    /// pane brought back by a resurrection says by it which agent it was, in
+    /// which conversation.
+    pub command: String,
 }
 
 /// The panes alive now, plus the ones the last list had and this one does not.
@@ -355,6 +359,7 @@ mod tests {
             suppressed: false,
             floating: false,
             program: None,
+            command: String::new(),
         }
     }
 

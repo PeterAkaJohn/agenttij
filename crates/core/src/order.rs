@@ -148,7 +148,8 @@ pub struct Restore {
 /// nothing can place - a command pane Zellij resurrected has no directory until
 /// it is started - with the name their title gives, where the sidebar wrote it.
 /// `queued` counts the rows already waiting to be built, which a second ask
-/// arriving between two of them would otherwise queue again.
+/// arriving between two of them would otherwise queue again. `commands` is what
+/// each of those panes was started running, where Zellij says.
 ///
 /// A named stranger stands in only for a row that name fits: the one pane a
 /// session comes back with is whichever group was on screen, and taking it for
@@ -160,10 +161,42 @@ pub fn restore(
     mut strangers: Vec<(u32, Option<String>)>,
     mut queued: BTreeMap<String, usize>,
     names: &BTreeMap<String, String>,
+    commands: &BTreeMap<u32, String>,
 ) -> Restore {
     let mut out = Restore::default();
-    let mut left = Vec::new();
+    // A pane brought back running a row's own command is that row, whatever its
+    // title and directory say: two rows on one project share both, and the
+    // conversation an agent resumes is one row's alone. A command two rows
+    // share, a template's, names neither.
+    let heads: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row.panes.first().cloned())
+        .collect();
+    let mut rest = Vec::new();
     for row in rows {
+        let head = row
+            .panes
+            .first()
+            .filter(|head| !head.is_empty())
+            .filter(|head| heads.iter().filter(|other| other == head).count() == 1);
+        let mine = commands
+            .iter()
+            .filter(|(pane, _)| !out.stand_ins.iter().any(|(taken, _)| taken == *pane))
+            .find(|(_, command)| Some(*command) == head)
+            .map(|(pane, _)| *pane);
+        match mine {
+            Some(pane) => {
+                for primaries in here.values_mut() {
+                    primaries.retain(|primary| *primary != pane);
+                }
+                strangers.retain(|(stranger, _)| *stranger != pane);
+                out.stand_ins.push((pane, row));
+            }
+            None => rest.push(row),
+        }
+    }
+    let mut left = Vec::new();
+    for row in rest {
         if let Some(waiting) = queued.get_mut(&row.cwd).filter(|waiting| **waiting > 0) {
             *waiting -= 1;
             continue;
@@ -623,6 +656,7 @@ mod tests {
             vec![(9, Some("web".to_owned()))],
             BTreeMap::new(),
             &none,
+            &BTreeMap::new(),
         );
         assert_eq!(
             back.stand_ins,
@@ -638,6 +672,7 @@ mod tests {
             vec![(9, None), (8, Some("elsewhere".to_owned()))],
             BTreeMap::new(),
             &none,
+            &BTreeMap::new(),
         );
         assert_eq!(back.stand_ins[1], (9, row("/w/api")));
         assert_eq!(back.build, vec![row("/w/web/src"), row("/w/docs")]);
@@ -650,13 +685,73 @@ mod tests {
             vec![(9, Some("manual".to_owned()))],
             BTreeMap::new(),
             &named,
+            &BTreeMap::new(),
         );
         assert_eq!(back.stand_ins, vec![(9, row("/w/docs"))]);
 
         // Rows already waiting are not queued twice.
         let queued = BTreeMap::from([("/w/api".to_owned(), 2)]);
-        let back = restore(rows, BTreeMap::new(), Vec::new(), queued, &none);
+        let back = restore(
+            rows,
+            BTreeMap::new(),
+            Vec::new(),
+            queued,
+            &none,
+            &BTreeMap::new(),
+        );
         assert_eq!(back.build, vec![row("/w/web/src"), row("/w/docs")]);
+    }
+
+    #[test]
+    fn a_pane_brought_back_running_a_rows_conversation_is_that_row() {
+        let row = |head: &str| Workspace {
+            cwd: "/w/api".to_owned(),
+            panes: vec![head.to_owned(), String::new()],
+        };
+        let rows = vec![row("claude --resume a"), row("claude --resume b")];
+        let none = BTreeMap::new();
+        // Two rows on one project share a name, and the pane Zellij brought
+        // back was the second's: taking it for the first resumed the second's
+        // conversation twice and the first's not at all.
+        let commands = BTreeMap::from([(9, "claude --resume b".to_owned())]);
+        let back = restore(
+            rows.clone(),
+            BTreeMap::new(),
+            vec![(9, Some("api".to_owned()))],
+            BTreeMap::new(),
+            &none,
+            &commands,
+        );
+        assert_eq!(back.stand_ins, vec![(9, row("claude --resume b"))]);
+        assert_eq!(back.build, vec![row("claude --resume a")]);
+
+        // Started, it has a directory and is placed by it - by its command first.
+        let here = BTreeMap::from([("/w/api".to_owned(), vec![9])]);
+        let back = restore(rows, here, Vec::new(), BTreeMap::new(), &none, &commands);
+        assert_eq!(back.stand_ins, vec![(9, row("claude --resume b"))]);
+        assert_eq!(back.build, vec![row("claude --resume a")]);
+
+        // A command two rows share, a template's, names neither: the title does.
+        let rows = vec![
+            Workspace {
+                cwd: "/w/api".to_owned(),
+                panes: vec!["claude".to_owned()],
+            },
+            Workspace {
+                cwd: "/w/web".to_owned(),
+                panes: vec!["claude".to_owned()],
+            },
+        ];
+        let back = restore(
+            rows.clone(),
+            BTreeMap::new(),
+            vec![(9, Some("web".to_owned()))],
+            BTreeMap::new(),
+            &none,
+            &BTreeMap::from([(9, "claude".to_owned())]),
+        );
+        assert_eq!(back.stand_ins, vec![(9, rows[1].clone())]);
+        assert_eq!(back.build, vec![rows[0].clone()]);
     }
 
     #[test]

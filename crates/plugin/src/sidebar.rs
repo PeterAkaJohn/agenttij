@@ -2516,6 +2516,13 @@ impl Sidebar {
         let primaries: Vec<u32> = self.groups.rows().map(|(primary, _)| primary).collect();
         let mut here: BTreeMap<String, Vec<u32>> = BTreeMap::new();
         let mut strangers: Vec<(u32, Option<String>)> = Vec::new();
+        let commands: BTreeMap<u32, String> = self
+            .panes
+            .iter()
+            .filter(|pane| pane.session == self.current_session && !pane.command.is_empty())
+            .filter(|pane| primaries.contains(&pane.pane))
+            .map(|pane| (pane.pane, pane.command.clone()))
+            .collect();
         for primary in primaries {
             match self.row_cwd(primary).or_else(|| self.read_cwd(primary)) {
                 Some(cwd) => here.entry(cwd).or_default().push(primary),
@@ -2538,7 +2545,14 @@ impl Sidebar {
             *queued.entry(row.cwd.clone()).or_default() += 1;
         }
 
-        let plan = order::restore(rows, here, strangers, queued, &self.arrangement.names);
+        let plan = order::restore(
+            rows,
+            here,
+            strangers,
+            queued,
+            &self.arrangement.names,
+            &commands,
+        );
         for (primary, row) in plan.stand_ins {
             // A pane that cannot say where it works is told, so it is named and
             // filed by its group's directory until it is started and can.
