@@ -701,7 +701,7 @@ impl ZellijPlugin for Sidebar {
                     .iter()
                     .find(|agent| {
                         agent.kind == Kind::Row
-                            && agent.session == self.current_session
+                            && self.is_here(agent)
                             && Some(agent.pane) == on_screen
                     })
                     .cloned();
@@ -987,7 +987,7 @@ impl Sidebar {
                 let row = self
                     .agents
                     .iter()
-                    .find(|agent| agent.session == self.current_session && agent.pane == pane)
+                    .find(|agent| self.is_here(agent) && agent.pane == pane)
                     .cloned();
                 match (before, now, row) {
                     (Some(was), Status::NeedsInput, Some(row)) if was != Status::NeedsInput => {
@@ -1067,7 +1067,7 @@ impl Sidebar {
             let reported = result
                 .agents
                 .iter()
-                .any(|agent| agent.key() == (row.0.as_str(), row.1));
+                .any(|agent| agent.key() == ("", row.0.as_str(), row.1));
             if reported {
                 let known = seen.entry(row).or_default();
                 *known = (*known).max(at);
@@ -1274,8 +1274,9 @@ impl Sidebar {
                 .entry(key.clone())
                 .or_default()
                 .insert(project::root(row).to_owned());
-            // Only this session's rows can be shown, closed or interrupted.
-            if row.session == self.current_session {
+            // Only this session's rows can be shown, closed or interrupted -
+            // and a session on another machine may well have the same name.
+            if row.session == self.current_session && row.host.is_empty() {
                 self.projects.entry(key).or_default().push(row.pane);
             }
         }
@@ -1330,6 +1331,7 @@ impl Sidebar {
             .collect();
         for agent in agents.iter_mut().filter(|agent| {
             agent.status == Status::Unread
+                && agent.host.is_empty()
                 && agent.session == self.current_session
                 && on_screen.contains(&agent.pane)
         }) {
@@ -1660,8 +1662,7 @@ impl Sidebar {
                     self.config.reply
                         && agent.kind == Kind::Row
                         && agent.status == Status::NeedsInput
-                        && agent.host.is_empty()
-                        && agent.session == self.current_session
+                        && self.is_here(agent)
                 });
                 if let Some(agent) = waiting {
                     self.typing = Some((Field::Reply(agent.pane), String::new()));
@@ -1903,6 +1904,13 @@ impl Sidebar {
         let Some(agent) = self.selected_agent().cloned() else {
             return false;
         };
+        // There is no pane here to type Ctrl-C into, and the pipe that could
+        // carry it over reaches a sidebar once per client attached there: two
+        // Ctrl-Cs end a Claude Code session rather than its turn.
+        if action == Pending::Interrupt && !agent.host.is_empty() {
+            self.say("not from here: Enter attaches");
+            return true;
+        }
         let target = Selection::of(&agent);
         let ours = agent.session == self.current_session
             || !agent.host.is_empty()
@@ -1925,9 +1933,7 @@ impl Sidebar {
     /// passed since `R` and the agent may have moved on.
     fn reply(&mut self, pane: u32, answer: &str) {
         let still_waiting = self.agents.iter().any(|agent| {
-            agent.pane == pane
-                && agent.session == self.current_session
-                && agent.status == Status::NeedsInput
+            agent.pane == pane && self.is_here(agent) && agent.status == Status::NeedsInput
         });
         if self.config.reply && still_waiting {
             write_chars_to_pane_id(&format!("{answer}\r"), PaneId::Terminal(pane));
@@ -1975,9 +1981,7 @@ impl Sidebar {
                 .agents
                 .iter()
                 .find(|other| {
-                    other.kind == Kind::Row
-                        && other.session == self.current_session
-                        && !closing.contains(&other.pane)
+                    other.kind == Kind::Row && self.is_here(other) && !closing.contains(&other.pane)
                 })
                 .map(|other| other.pane),
         };
@@ -2878,9 +2882,8 @@ impl Sidebar {
     fn group_rows(&mut self, agents: Vec<Agent>) -> Vec<Agent> {
         // Panes with no agent reporting on them still need a name for their row.
         let plain = panes::list_panes(&self.panes, &[], &self.current_session);
-        let (local, remote): (Vec<Agent>, Vec<Agent>) = agents
-            .into_iter()
-            .partition(|agent| agent.session == self.current_session);
+        let (local, remote): (Vec<Agent>, Vec<Agent>) =
+            agents.into_iter().partition(|agent| self.is_here(agent));
 
         let mut rows: Vec<Agent> = self
             .groups
@@ -3253,11 +3256,12 @@ impl Sidebar {
     /// were working in. Git keeps one that holds anything uncommitted, which
     /// `worktree_answered` says. Its branch goes too, unless it has commits.
     fn let_worktrees_go(&mut self, closing: &[u32]) {
-        let here = |agent: &Agent| agent.host.is_empty() && agent.session == self.current_session;
         let going: BTreeSet<(String, String)> = self
             .agents
             .iter()
-            .filter(|agent| here(agent) && agent.kind == Kind::Row && closing.contains(&agent.pane))
+            .filter(|agent| {
+                self.is_here(agent) && agent.kind == Kind::Row && closing.contains(&agent.pane)
+            })
             .filter_map(|agent| project::worktree_of(&agent.cwd))
             .map(|(repo, worktree)| (repo.to_owned(), worktree.to_owned()))
             .collect();
@@ -3265,7 +3269,7 @@ impl Sidebar {
             let inside = |dir: &str| dir == worktree || dir.starts_with(&format!("{worktree}/"));
             let still_used = self.agents.iter().chain(&self.reported).any(|agent| {
                 agent.host.is_empty()
-                    && !(here(agent) && closing.contains(&agent.pane))
+                    && !(self.is_here(agent) && closing.contains(&agent.pane))
                     && inside(&agent.cwd)
             });
             if still_used {
@@ -3967,6 +3971,12 @@ impl Sidebar {
     }
 
     /// The rows a project holds, whether or not it is folded open.
+    /// Whether an agent is in this session on this machine: a session on
+    /// another one may have the same name, and its pane ids mean nothing here.
+    fn is_here(&self, agent: &Agent) -> bool {
+        agent.host.is_empty() && agent.session == self.current_session
+    }
+
     fn rows_of(&self, project: &str) -> Vec<u32> {
         self.projects.get(project).cloned().unwrap_or_default()
     }

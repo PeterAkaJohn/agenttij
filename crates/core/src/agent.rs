@@ -138,8 +138,8 @@ pub struct Agent {
 impl Agent {
     /// Identity of the pane this agent runs in. Two reports with the same key
     /// are the same agent.
-    pub fn key(&self) -> (&str, u32) {
-        (self.session.as_str(), self.pane)
+    pub fn key(&self) -> (&str, &str, u32) {
+        (self.host.as_str(), self.session.as_str(), self.pane)
     }
 
     /// Short name for the list: the working directory's basename, then the

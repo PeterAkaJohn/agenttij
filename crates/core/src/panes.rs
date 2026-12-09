@@ -180,7 +180,7 @@ pub fn discover(
         .filter(|pane| {
             !reported
                 .iter()
-                .any(|agent| agent.key() == (pane.session.as_str(), pane.pane))
+                .any(|agent| agent.key() == ("", pane.session.as_str(), pane.pane))
         })
         .map(|pane| {
             let (status, reported_at) = pane.program.unwrap_or((Status::Unknown, 0));
@@ -232,7 +232,7 @@ pub fn list_panes(panes: &[PaneSnapshot], listed: &[Agent], session: &str) -> Ve
         .filter(|pane| {
             !listed
                 .iter()
-                .any(|agent| agent.key() == (pane.session.as_str(), pane.pane))
+                .any(|agent| agent.key() == ("", pane.session.as_str(), pane.pane))
         })
         .map(|pane| Agent {
             session: pane.session.clone(),
@@ -517,7 +517,7 @@ mod tests {
         let found = discover(&panes, &[], &names(), &BTreeSet::new());
 
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].key(), ("main", 4));
+        assert_eq!(found[0].key(), ("", "main", 4));
         assert_eq!(found[0].status, Status::Unknown);
     }
 
@@ -665,7 +665,7 @@ mod tests {
 
         let extra = list_panes(&panes, &listed, "main");
         assert_eq!(extra.len(), 1, "only the non-agent pane in this session");
-        assert_eq!(extra[0].key(), ("main", 3));
+        assert_eq!(extra[0].key(), ("", "main", 3));
         assert_eq!(extra[0].status, Status::Pane);
         assert_eq!(extra[0].label(), "agenttij");
     }
@@ -686,7 +686,7 @@ mod tests {
 
         let listed = list_panes(&panes, &[], "main");
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].key(), ("main", 3));
+        assert_eq!(listed[0].key(), ("", "main", 3));
     }
 
     #[test]

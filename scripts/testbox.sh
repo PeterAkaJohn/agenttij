@@ -127,6 +127,7 @@ EOF
     RunCommands
     OpenTerminalsOrPlugins
     WriteToStdin
+    ReadPaneContents
 }
 EOF
         cat >>"$work/Dockerfile" <<'EOF'

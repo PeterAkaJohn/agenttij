@@ -1,0 +1,18 @@
+# `c c` on a row from another machine interrupts nothing here: it used to write
+# Ctrl-C into whichever pane of this session had the same id, which stopped a
+# local agent. The testbox's `api` row is its pane 0, as is the slot here.
+needs AGENTTIJ_HOST
+start layouts/agenttij-workspace.kdl --group ';;'
+keys '\033l'
+wait focus=slot
+keys 'sleep 300\r'
+wait 'running=sleep 300'
+keys '\033s' h '$AGENTTIJ_HOST' '\r'
+wait 'drawn.sidebar=*⚠  ⇥api*' --timeout 20
+keys j j
+wait 'drawn.sidebar=›⚠  ⇥api*'
+keys c
+wait 'drawn.sidebar=not from here: Enter attaches'
+keys c
+sleep 2
+expect 'running=sleep 300'

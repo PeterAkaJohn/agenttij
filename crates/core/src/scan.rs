@@ -1295,7 +1295,7 @@ id\t77aa00bb11cc\tquit-cleanly\n\
         assert_eq!(scan.now, 1754400000);
         assert_eq!(scan.agents.len(), 1);
         assert_eq!(scan.agents[0].status, Status::Running);
-        assert_eq!(scan.agents[0].key(), ("main", 3));
+        assert_eq!(scan.agents[0].key(), ("", "main", 3));
         assert_eq!(scan.agents[0].label(), "api");
     }
 
@@ -1426,7 +1426,7 @@ id\t77aa00bb11cc\tquit-cleanly\n\
         let scan = parse(out).expect("parses");
 
         assert_eq!(scan.agents.len(), 1);
-        assert_eq!(scan.agents[0].key(), ("main", 4));
+        assert_eq!(scan.agents[0].key(), ("", "main", 4));
     }
 
     #[test]

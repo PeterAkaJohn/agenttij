@@ -1,0 +1,10 @@
+# A session on another machine with this session's name is still another
+# session: its agent in pane 1 used to be taken for this session's pane 1 - a
+# parked member of the first group here - and vanished from the list.
+needs AGENTTIJ_HOST
+start layouts/agenttij-workspace.kdl --group ';;'
+sh 'printf "running\te2e-samename\t1\t%s\t/srv/same\t/srv/same\n" "$(date +%s)" | ssh -o BatchMode=yes -T "$AGENTTIJ_HOST" "cat > /tmp/agenttij/e2e-samename.1.state"'
+keys '\033s' h '$AGENTTIJ_HOST' '\r'
+wait 'drawn.sidebar=*⚠  ⇥api*' --timeout 20
+wait 'drawn.sidebar=*◐  ⇥same*' 'drawn.sidebar=*·  agenttij * 3 *'
+sh 'ssh -o BatchMode=yes -T "$AGENTTIJ_HOST" "rm -f /tmp/agenttij/e2e-samename.*"'
