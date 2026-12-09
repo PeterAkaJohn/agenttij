@@ -255,18 +255,22 @@ fn parse_row(line: &str) -> Option<Row> {
 /// grep over all of them rather than a fork each, and the parsing happens in
 /// [`parse_past`] where it can be tested.
 pub fn past_command() -> [String; 3] {
-    [
-        "sh".to_owned(),
-        "-c".to_owned(),
-        "stat -c '%n:mtime=%Y' \
-         \"${XDG_CACHE_HOME:-$HOME/.cache}\"/zellij/*/session_info/*/session-layout.kdl \
-         2>/dev/null; \
-         grep -HoE 'agenttij\\.wasm|name=\"[^\"]*\"|cwd=\"[^\"]*\"' \
-         \"${XDG_CACHE_HOME:-$HOME/.cache}\"/zellij/*/session_info/*/session-layout.kdl \
-         2>/dev/null; true"
-            .to_owned(),
-    ]
+    ["sh".to_owned(), "-c".to_owned(), PAST_SCRIPT.to_owned()]
 }
+
+/// Since 0.46 a session's folder is named by an id, not by the session, so the
+/// name comes from beside it: the metadata a session writes while it runs, which
+/// stays behind when the machine goes down under it, and Zellij's own index for
+/// one that exited cleanly - read only where `sqlite3` is installed.
+const PAST_SCRIPT: &str = r#"c="${XDG_CACHE_HOME:-$HOME/.cache}/zellij"
+stat -c '%n:mtime=%Y' "$c"/*/session_info/*/session-layout.kdl 2>/dev/null
+grep -HoE 'agenttij\.wasm|name="[^"]*"|cwd="[^"]*"' "$c"/*/session_info/*/session-layout.kdl 2>/dev/null
+grep -Ho '^name "[^"]*"' "$c"/*/session_info/*/session-metadata.kdl 2>/dev/null
+for f in "$c"/*/session_index*.sqlite; do
+    [ -f "$f" ] && sqlite3 -readonly -separator "$(printf '\t')" "$f" \
+        "select 'id', id, name from sessions where id is not null" 2>/dev/null
+done
+true"#;
 
 /// One session Zellij can bring back, as far as its layout tells us.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -286,12 +290,22 @@ pub struct Past {
     pub seen_at: u64,
 }
 
-/// Reads that grep. Lines look like
-/// `<cache>/zellij/<version>/session_info/<session>/session-layout.kdl:name="· api 1/3"`.
+/// Reads that script. Lines look like
+/// `<cache>/zellij/<version>/session_info/<folder>/session-layout.kdl:name="· api 1/3"`,
+/// plus the name a folder belongs to, as `<folder>/session-metadata.kdl:name "api"`
+/// or `id\t<folder>\t<name>`.
 pub fn parse_past(text: &str) -> Vec<Past> {
     let mut out: Vec<Past> = Vec::new();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
 
     for line in text.lines() {
+        if let Some(row) = line.strip_prefix("id\t") {
+            if let Some((folder, name)) = row.split_once('\t').filter(|(_, name)| !name.is_empty())
+            {
+                names.insert(folder.to_owned(), name.to_owned());
+            }
+            continue;
+        }
         let Some((path, found)) = line.split_once(".kdl:") else {
             continue;
         };
@@ -302,6 +316,16 @@ pub fn parse_past(text: &str) -> Vec<Past> {
         else {
             continue;
         };
+        if path.ends_with("/session-metadata") {
+            if let Some(name) = found
+                .strip_prefix("name \"")
+                .and_then(|rest| rest.strip_suffix('"'))
+                .filter(|name| !name.is_empty())
+            {
+                names.insert(session.to_owned(), name.to_owned());
+            }
+            continue;
+        }
 
         let at = match out.iter().position(|past| past.session == session) {
             Some(at) => at,
@@ -343,6 +367,11 @@ pub fn parse_past(text: &str) -> Vec<Past> {
         }
     }
 
+    for past in &mut out {
+        if let Some(name) = names.get(&past.session) {
+            past.session = name.clone();
+        }
+    }
     out
 }
 
@@ -1078,13 +1107,37 @@ mod tests {
             "a tab name is not a project, and neither is the sidebar's own pane"
         );
 
-        // And the grep has to look where Zellij actually writes.
+        // And the script has to look where Zellij actually writes.
         assert!(past_command()[2].contains("session_info"));
         assert!(
             past_command()[2].contains("mtime=%Y"),
             "and when each was last written, to put them in order"
         );
         assert!(past_command()[2].contains("session-layout.kdl"));
+    }
+
+    #[test]
+    fn a_past_session_filed_under_an_id_is_called_by_its_name() {
+        let text = "\
+/c/zellij/c1/session_info/4f1e2a9b0c3d/session-layout.kdl:cwd=\"/home/pp/work/api\"\n\
+/c/zellij/c1/session_info/4f1e2a9b0c3d/session-metadata.kdl:name \"work\"\n\
+/c/zellij/c1/session_info/77aa00bb11cc/session-layout.kdl:cwd=\"/home/pp/work/web\"\n\
+id\t77aa00bb11cc\tquit-cleanly\n\
+/c/zellij/c1/session_info/old-name/session-layout.kdl:cwd=\"/home/pp/work/cli\"\n";
+
+        let past = parse_past(text);
+        let names: Vec<&str> = past.iter().map(|past| past.session.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["work", "quit-cleanly", "old-name"],
+            "from what it left behind, from Zellij's index, and a folder from before ids"
+        );
+        assert_eq!(past[0].projects, vec!["api"], "and still with its work");
+        assert!(
+            past_command()[2].contains("session-metadata.kdl")
+                && past_command()[2].contains("session_index"),
+            "the script reads both"
+        );
     }
 
     #[test]
