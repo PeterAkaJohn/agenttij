@@ -17,6 +17,8 @@ cargo fmt --all
 cargo build -p agenttij --target wasm32-wasip1 --release
 ./scripts/install.sh                               # build + install everything
 python3 scripts/harness.py scenario scripts/e2e/*.txt   # the plugin, in real sessions
+AGENTTIJ_HOST=$(sh scripts/testbox.sh up | sed -n 's/^watching host: //p') \
+    python3 scripts/harness.py scenario scripts/e2e/remote/*.txt   # over ssh
 ```
 
 Fast loop when iterating on the plugin: build, copy the wasm over the installed

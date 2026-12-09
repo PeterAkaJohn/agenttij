@@ -9,9 +9,9 @@ wait 'drawn.sidebar=*⚠  ⇥api*' 'drawn.sidebar=*◐  ⇥web*' --timeout 20
 keys j j
 wait 'drawn.sidebar=›⚠  ⇥api*'
 keys p
-wait 'drawn.floating=*api: may I write to src/main.rs? (y/n)*'
+wait 'drawn.screen=*│api: may I write to src/main.rs? (y/n)*'
 keys q
-wait floating=
+wait 'drawn.screen!=*┌ peek api *'
 
 # Nothing over there answers the ask, so the pane is opened and the session
 # stacked: one pane more, and a stack.
