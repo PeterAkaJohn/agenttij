@@ -899,7 +899,7 @@ pub fn parse(stdout: &[u8]) -> Option<Scan> {
     })
 }
 
-/// `<status>\t<session>\t<pane>\t<unix-seconds>\t<cwd>[\t<root>[\t\t<changes>]]`
+/// `<status>\t<session>\t<pane>\t<unix-seconds>\t<cwd>[\t<root>[\t\t<changes>[\t<resume>]]]`
 ///
 /// The fields after the first five are newer, and a hook older than the plugin
 /// is the normal state of an upgrade — so a line without them is not a broken
@@ -918,6 +918,7 @@ fn parse_agent(line: &str) -> Option<Agent> {
     let cwd = fields.next().unwrap_or_default().trim();
     let root = fields.next().unwrap_or_default().trim();
     let changes = fields.nth(1).and_then(parse_changes);
+    let resume = fields.next().unwrap_or_default().trim();
 
     if session.is_empty() {
         return None;
@@ -931,6 +932,7 @@ fn parse_agent(line: &str) -> Option<Agent> {
         cwd: cwd.to_owned(),
         root: if root.is_empty() { cwd } else { root }.to_owned(),
         changes,
+        resume: resume.to_owned(),
         panes: 1,
         ..Agent::default()
     })
@@ -1176,6 +1178,17 @@ id\t77aa00bb11cc\tquit-cleanly\n\
 
         assert_eq!(agent.root, "/home/pp/api/crates/core");
         assert_eq!(agent.host, "", "no host means this machine");
+    }
+
+    #[test]
+    fn what_brings_a_conversation_back_is_read_off_the_end() {
+        let out = b"1754400000\nidle\tmain\t3\t1\t/a\t/a\t\t\tclaude --resume 8f3c-11ab\n";
+        let agent = &parse(out).expect("parses").agents[0];
+        assert_eq!(agent.resume, "claude --resume 8f3c-11ab");
+        assert_eq!(agent.changes, None);
+
+        let older = b"1754400000\ndone\tmain\t3\t1\t/a\t/a\t\t+1-1\n";
+        assert_eq!(parse(older).expect("parses").agents[0].resume, "");
     }
 
     #[test]

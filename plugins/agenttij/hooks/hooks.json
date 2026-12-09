@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" idle",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" idle 'claude --resume'",
             "timeout": 5
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" running",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" running 'claude --resume'",
             "timeout": 5
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" needs-input",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" needs-input 'claude --resume'",
             "timeout": 5
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" done",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" done 'claude --resume'",
             "timeout": 5
           }
         ]
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" gone",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/agenttij-state.sh\" gone 'claude --resume'",
             "timeout": 5
           }
         ]

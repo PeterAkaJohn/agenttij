@@ -1,0 +1,21 @@
+# An agent comes back from a reboot in the conversation it was having, not a new
+# one: the hook records what resumes it, which Zellij keeps for the pane on screen
+# and the sidebar's snapshot keeps for every other group. `sleep` stands in for
+# `claude --resume`, and the numbers for its session ids.
+start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1'
+sh 'mkdir web'
+keys '\033l'
+wait focus=terminal_0
+keys 'agenttij group new --cwd $AGENTTIJ_SESSION_DIR/web --show\r'
+wait terminals=6 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *'
+report terminal_0 idle --resume sleep --conversation 700
+report terminal_3 idle --cwd web --resume sleep --conversation 701
+sh 'for i in 1 2 3 4 5 6; do grep -q "	sleep 700	" cache/agenttij/sessions/* && grep -q "	sleep 701	" cache/agenttij/sessions/* && exit 0; sleep 1; done; cat cache/agenttij/sessions/*; exit 1'
+sh 'for i in 1 2 3 4 5 6; do grep -qs "args \"701\"" cache/zellij/*/session_info/*/session-layout.kdl && exit 0; sleep 1; done; cat cache/zellij/*/session_info/*/session-layout.kdl; exit 1'
+# A reboot empties /tmp, and with it what the agents last reported.
+sh 'rm -f /tmp/agenttij/"${PWD##*/}".*'
+restart
+wait terminals=6 --timeout 15
+wait 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *'
+# The group behind it was rebuilt running its conversation, not its template.
+sh 'd=$(pwd); for i in 1 2 3 4 5 6; do for p in $(pgrep -P "$(pgrep -f "^[^ ]*zellij --server $d/sock/")"); do case "$(tr "\0" " " </proc/$p/cmdline)" in *"sleep 700"*) exit 0 ;; esac; done; sleep 1; done; exit 1'

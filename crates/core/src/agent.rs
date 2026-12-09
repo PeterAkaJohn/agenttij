@@ -120,6 +120,9 @@ pub struct Agent {
     /// there is to review. `None` outside a repository, with nothing changed, or
     /// while the agent is still working.
     pub changes: Option<(u32, u32)>,
+    /// What brings this agent's conversation back, `claude --resume <id>`, as
+    /// the hook was told. Empty when it was not.
+    pub resume: String,
     /// Short name from the pane's title, for entries that have no cwd to name
     /// them — a plain pane, or an agent found by process name.
     pub title: String,

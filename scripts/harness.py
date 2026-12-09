@@ -223,11 +223,15 @@ def read(session, pane):
 
 
 def report(a):
-    """Runs the real hook as an agent in that pane would."""
-    hook_env = {k: v for k, v in os.environ.items() if k not in ("PWD", "CLAUDE_PROJECT_DIR")}
+    """Runs the real hook as an agent in that pane would: in the session's own
+    environment, since the hook may call `zellij`, and with the session id an
+    agent passes on stdin when there is one."""
+    hook_env = {k: v for k, v in env(a.session).items() if k not in ("PWD", "CLAUDE_PROJECT_DIR")}
     hook_env.update(ZELLIJ_SESSION_NAME=a.session, ZELLIJ_PANE_ID=a.pane.rpartition("_")[2])
-    subprocess.run(["sh", str(REPO / "plugins/agenttij/hooks/agenttij-state.sh"), a.status], env=hook_env,
-                   cwd=home(a.session) / a.cwd, stdin=subprocess.DEVNULL, check=True)
+    stdin = json.dumps({"session_id": a.conversation}) if a.conversation else ""
+    subprocess.run(["sh", str(REPO / "plugins/agenttij/hooks/agenttij-state.sh"), a.status,
+                    *([a.resume] if a.resume else [])], env=hook_env,
+                   cwd=home(a.session) / a.cwd, input=stdin, text=True, check=True)
 
 
 def action_pipe(session, name, payload):
@@ -745,6 +749,8 @@ def build_parser():
     r = command("report", report, ("pane", None), ("status", None))
     r.add_argument("--cwd", default=str(REPO),
                    help="where the agent works, relative to the session's directory")
+    r.add_argument("--resume", help="how the agent resumes a conversation, `claude --resume`")
+    r.add_argument("--conversation", help="the session id it passes the hook")
     command("sh", shell, ("script", None))
     p = command("pipe", lambda a: action_pipe(a.session, a.name, a.payload), ("name", None))
     p.add_argument("payload", nargs="?")

@@ -30,6 +30,10 @@ EVENTS = {
 
 MARKER = "agenttij-state.sh"
 
+# What Claude Code resumes a conversation with; the hook appends the session id
+# it is handed on stdin, so the pane comes back in that conversation.
+RESUME = "'claude --resume'"
+
 
 def is_ours(entry):
     return any(MARKER in hook.get("command", "") for hook in entry.get("hooks", []))
@@ -58,7 +62,7 @@ def register(settings, hook_path, install):
             del hooks[event]
 
     if install:
-        for event, entry in entries(lambda state: f"sh '{hook_path}' {state}").items():
+        for event, entry in entries(lambda state: f"sh '{hook_path}' {state} {RESUME}").items():
             hooks.setdefault(event, []).extend(entry)
 
     if not hooks:
@@ -69,7 +73,7 @@ def register(settings, hook_path, install):
 def main(argv):
     if argv[1:] == ["plugin"]:
         hooks = entries(
-            lambda state: f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/{MARKER}" {state}'
+            lambda state: f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/{MARKER}" {state} {RESUME}'
         )
         print(json.dumps({"hooks": hooks}, indent=2))
         return

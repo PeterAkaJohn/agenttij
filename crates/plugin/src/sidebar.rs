@@ -200,6 +200,9 @@ pub struct Sidebar {
     /// a `cd` still shows up.
     cwds: BTreeMap<u32, String>,
     programs: BTreeMap<u32, String>,
+    /// What brings each agent's conversation back, by pane, for the snapshot:
+    /// a row rebuilt after a reboot runs that rather than its template.
+    resumes: BTreeMap<u32, String>,
     /// What each pane of this session runs in the foreground, the same way:
     /// how an agent with no hook is found once its title has been replaced.
     running: BTreeMap<u32, Vec<String>>,
@@ -1160,6 +1163,12 @@ impl Sidebar {
         let alive = panes::still_alive(&self.panes, &self.previous_panes);
         let mut agents = panes::reconcile(reported, &alive, &self.live_sessions);
         panes::heard_from_programs(&mut agents, &self.panes);
+        self.resumes = agents
+            .iter()
+            .filter(|agent| agent.session == self.current_session && agent.host.is_empty())
+            .filter(|agent| !agent.resume.is_empty())
+            .map(|agent| (agent.pane, agent.resume.clone()))
+            .collect();
         let running = self.running_agents();
         let mut discovered = panes::discover(&self.panes, &agents, &self.config.agents, &running);
         // What their screens said, for the ones in this session that do not
@@ -2583,9 +2592,9 @@ impl Sidebar {
                     .iter()
                     .enumerate()
                     .map(|(at, member)| {
-                        self.programs
+                        self.resumes
                             .get(member)
-                            .filter(|program| !program.is_empty())
+                            .or_else(|| self.programs.get(member).filter(|p| !p.is_empty()))
                             .cloned()
                             .unwrap_or_else(|| {
                                 self.config.group.get(at).cloned().unwrap_or_default()

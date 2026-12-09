@@ -1,11 +1,15 @@
 #!/bin/sh
 # agenttij: report this pane's agent state to the sidebar.
-# usage: agenttij-state.sh <idle|running|needs-input|done|gone>
+# usage: agenttij-state.sh <idle|running|needs-input|done|gone> [resume]
+#
+# `resume` is how this agent picks a conversation back up, `claude --resume`
+# say: given one, the session id the agent passes on stdin is appended to it and
+# the pane comes back as that after a reboot, rather than as a new conversation.
 #
 # Never fails loudly: a broken hook must not disturb the agent it reports on.
 
 s="${1:-}"
-cat >/dev/null 2>&1 || true # drain hook stdin so the agent never blocks on us
+j=$(cat 2>/dev/null) || j="" # read all of stdin, so the agent never blocks on us
 
 [ -n "$s" ] || exit 0
 [ -n "${ZELLIJ_SESSION_NAME:-}" ] || exit 0
@@ -14,9 +18,25 @@ cat >/dev/null 2>&1 || true # drain hook stdin so the agent never blocks on us
 d=/tmp/agenttij
 f="$d/$ZELLIJ_SESSION_NAME.$ZELLIJ_PANE_ID.state"
 
-[ "$s" = gone ] && { rm -f "$f" "${f%.state}.seen"; exit 0; }
+if [ "$s" = gone ]; then
+    rm -f "$f" "${f%.state}.seen"
+    # Or the shell left behind comes back as the agent that has just exited.
+    [ -n "${2:-}" ] && zellij action set-resurrect-command --clear >/dev/null 2>&1 </dev/null &
+    exit 0
+fi
 
 w="${CLAUDE_PROJECT_DIR:-$PWD}"
+
+# Parameter expansion rather than a JSON parser: one field, and no process.
+u=""
+case $j in
+*'"session_id"'*)
+    i=${j#*'"session_id"'}
+    i=${i#*\"}
+    i=${i%%\"*}
+    case $i in '' | *[!A-Za-z0-9-]*) ;; *) [ -n "${2:-}" ] && u="$2 $i" ;; esac
+    ;;
+esac
 
 # The project this belongs to, resolved here because the sidebar cannot: it
 # would need a git call per group per tick, and it redraws every second.
@@ -68,11 +88,23 @@ if [ "$s" = done ] &&
     rm -f "$t"
 fi
 
+# Zellij saves the pane on screen with what it should run when the session comes
+# back (0.46). Once per conversation, which the last line says: `zellij` is a
+# process and a socket, and this runs on every prompt.
+if [ -n "$u" ]; then
+    o=""
+    [ -r "$f" ] && IFS= read -r o <"$f"
+    case $o in
+    *"	$u") ;;
+    *) zellij action set-resurrect-command --cwd "$w" -- $u >/dev/null 2>&1 </dev/null & ;;
+    esac
+fi
+
 # The seventh field is left empty: it was the host, and a plugin from before
 # would take anything there for one.
 mkdir -p "$d" 2>/dev/null || exit 0
-printf '%s\t%s\t%s\t%s\t%s\t%s\t\t%s\n' \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t\t%s\t%s\n' \
     "$s" "$ZELLIJ_SESSION_NAME" "$ZELLIJ_PANE_ID" "$(date +%s)" \
-    "$w" "$r" "$c" >"$f" 2>/dev/null
+    "$w" "$r" "$c" "$u" >"$f" 2>/dev/null
 
 exit 0
