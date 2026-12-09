@@ -324,6 +324,13 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   a peek hidden with `Alt f` lived on unseen, re-reading its pane every second.
   0.45 sends floating plugins `Visible(false)` when their layer hides, and a peek
   or the keybind list closes itself on it.
+- **A live view needs `ReadPaneContents` *and* `WriteToStdin`.** 0.46 lets a
+  plugin have Zellij draw another pane, of any session on this machine, inside
+  its own (`set_live_view`), which is what a peek is now: live and in colour,
+  where `dump-screen` was plain text once a second.
+  `view_only` keeps the keys ours, so any key still closes it, and `resize_allowed: Some(false)` stops Zellij resizing the agent to the size of a peek.
+  A parked pane keeps whatever size it last had, so the mirror can be shorter than the peek; that is the pane, not the mirror.
+  A pane on another machine is not one Zellij can reach, so a remote peek still reads over ssh, as does one whose mirror closed (`MirrorState::Closed`).
 - **`get_session_environment_variables()` panics**, taking the plugin down with
   it, and `SessionInfo.plugins` is empty in practice. Your own plugin url is your
   pane's `PaneInfo.plugin_url`. It used to be read from the pane's title, which

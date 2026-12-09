@@ -652,10 +652,11 @@ The sidebar polls once a second; idle beside five groups of three, it costs abou
   That is what switching a session is in Zellij; `p` exists so you rarely need to, and `Alt a` gets you a sidebar wherever you end up.
 - **Panes belong to the session that owns them.**
   Zellij cannot show another session's pane inside yours, so the one-slot workspace only works for agents running in it; keep the agents you want side by side in one session.
-- **Peeking polls once a second** rather than streaming: `zellij subscribe` goes silent for exactly the background panes you want to check on, while `dump-screen` always answers.
+- **Peeking at another machine polls once a second**, as plain text, over ssh.
+  A peek on this machine is Zellij's own live view of the pane, in colour, which Zellij cannot offer for a pane it reaches only through ssh.
 - **Pane detail in other sessions depends on `session_serialization`.**
   With it off, Zellij publishes no other session's panes, so agents there are tracked by session, and agents with no hook there are not found.
-- **Parked panes do not survive a restart on their own**, since Zellij does not save them; restoring from the palette rebuilds them, without program arguments.
+- **Parked panes do not survive a restart on their own**, since Zellij does not save them; the sidebar rebuilds them, without program arguments other than the conversation a Claude Code agent resumes.
 - **One group template per machine**, because the keybindings that carry it are machine-wide.
 
 ## License

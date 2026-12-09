@@ -13,3 +13,12 @@ keys p
 wait floating=peek* read.terminal_0=yes
 keys q
 wait floating= 'drawn.sidebar=*✓ agenttij*'
+
+# Mirrored live by Zellij (0.46), so in colour: the pane prints red once it is
+# parked, so the red can only reach the screen through the peek. The marker is
+# put together by printf, so the command line typed never shows it.
+keys '\033l' 'sleep 2; m=MARK; printf "\\033[31mRED-%s\\033[0m\\n" $m\r' '\033g'
+wait visible=terminal_6
+keys '\033s' k p
+wait floating=peek*
+sh 'for i in 1 2 3 4 5 6; do grep -qaE "\[31m.{0,160}RED-MARK" client.out && exit 0; sleep 1; done; exit 1'

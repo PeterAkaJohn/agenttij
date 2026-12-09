@@ -268,6 +268,10 @@ pub struct Sidebar {
     peek: Option<PaneId>,
     /// Lines of the pane this instance is peeking at, when it is a peek.
     peeked: Vec<String>,
+    /// The size Zellij mirrors the peeked pane into, once asked; and whether the
+    /// mirror closed on us, which leaves reading the pane once a second.
+    mirrored: Option<(usize, usize)>,
+    mirror_closed: bool,
     /// The palette, when this instance is one.
     palette: Jump,
     /// What Zellij remembers about resurrectable sessions, when this instance is
@@ -373,7 +377,8 @@ impl ZellijPlugin for Sidebar {
             PermissionType::ChangeApplicationState, // focus a pane, switch session
             PermissionType::RunCommands,          // read state files, open a preview
             PermissionType::OpenTerminalsOrPlugins, // start an agent pane with `n`
-            PermissionType::WriteToStdin,         // the interrupt byte, and nothing else
+            PermissionType::WriteToStdin,         // the interrupt byte, a reply, a peek
+            PermissionType::ReadPaneContents,     // a peek, mirrored live
         ]);
         subscribe(&[
             EventType::Timer,
@@ -387,6 +392,9 @@ impl ZellijPlugin for Sidebar {
         // 0.45 Zellij tells a floating plugin when its layer hides.
         if self.config.peek.is_some() || self.config.help {
             subscribe(&[EventType::Visible]);
+        }
+        if self.config.peek.is_some() {
+            subscribe(&[EventType::LiveViewStateChanged]);
         }
 
         // The sidebar is a pane you navigate to like any other — and so is the
@@ -419,6 +427,14 @@ impl ZellijPlugin for Sidebar {
             Event::Visible(false) if self.config.peek.is_some() || self.config.help => {
                 close_self();
                 false
+            }
+            Event::LiveViewStateChanged {
+                state: MirrorState::Closed(_),
+                ..
+            } => {
+                self.mirror_closed = true;
+                self.mirrored = None;
+                true
             }
             Event::RunCommandResult(exit, stdout, stderr, context) => {
                 let asked = context.get(scan::CONTEXT_KEY).map(String::as_str);
@@ -736,7 +752,10 @@ impl ZellijPlugin for Sidebar {
             return;
         }
         if self.config.peek.is_some() {
-            render::draw_peek(&self.peeked, rows, cols);
+            match self.mirror(rows, cols) {
+                true => render::line_at("any key closes", rows.saturating_sub(1), cols),
+                false => render::draw_peek(&self.peeked, rows, cols),
+            }
             return;
         }
         if self.config.jump {
@@ -837,7 +856,12 @@ impl Sidebar {
         self.read_unhooked();
 
         if let Some((session, pane)) = self.config.peek.clone() {
-            let command = scan::dump_command(&self.config.peek_host, &session, pane);
+            // Mirrored, the pane needs no reading; what is left is saying it
+            // was looked at, which the read did on the way.
+            let command = match self.mirrored.is_some() {
+                true => scan::seen_command(&session, pane, unix_now()).to_vec(),
+                false => scan::dump_command(&self.config.peek_host, &session, pane),
+            };
             let words: Vec<&str> = command.iter().map(String::as_str).collect();
             let context =
                 BTreeMap::from([(scan::CONTEXT_KEY.to_owned(), scan::CONTEXT_PEEK.to_owned())]);
@@ -1754,6 +1778,36 @@ impl Sidebar {
 
     /// Closes the selection, and puts something back on screen if it was what
     /// you were looking at.
+    /// Has Zellij draw the peeked pane itself, live and in colour, above the
+    /// line saying how to close it (0.46). Watching only: the keys stay ours,
+    /// and the agent is not resized to fit a peek. A pane on another machine
+    /// is not one Zellij can reach, and is read over ssh instead.
+    fn mirror(&mut self, rows: usize, cols: usize) -> bool {
+        let Some((session, pane)) = self.config.peek.clone() else {
+            return false;
+        };
+        if !self.config.peek_host.is_empty()
+            || self.mirror_closed
+            || self.permissions != Permissions::Granted
+            || rows < 2
+        {
+            return false;
+        }
+        if self.mirrored != Some((rows, cols)) {
+            set_live_view(Some(LiveView {
+                target: PaneAddress::local(session, PaneId::Terminal(pane)),
+                x: 0,
+                y: 0,
+                cols,
+                rows: rows - 1,
+                resize_allowed: Some(false),
+                view_only: true,
+            }));
+            self.mirrored = Some((rows, cols));
+        }
+        true
+    }
+
     fn delete(&mut self, agent: &Agent) {
         // Panes on another machine are closed by that machine, which knows which
         // of them are parked.

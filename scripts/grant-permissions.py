@@ -20,7 +20,8 @@ PERMISSIONS = (
     "ChangeApplicationState",  # focus a pane, switch session
     "RunCommands",  # read state files, open a preview
     "OpenTerminalsOrPlugins",  # start an agent pane with `n`
-    "WriteToStdin",  # the interrupt byte `c` sends, and nothing else
+    "WriteToStdin",  # the interrupt byte `c` sends, a reply, a peek
+    "ReadPaneContents",  # a peek, mirrored live
 )
 
 
