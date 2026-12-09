@@ -18,8 +18,7 @@ report terminal_3 done --cwd web --resume sleep --conversation 701
 sh 'for i in 1 2 3 4 5 6; do grep -q "	sleep 700	" cache/agenttij/sessions/* && grep -q "	sleep 701	" cache/agenttij/sessions/* && exit 0; sleep 1; done; cat cache/agenttij/sessions/*; exit 1'
 sh 'for i in 1 2 3 4 5 6; do grep -qs "args \"701\"" cache/zellij/*/session_info/*/session-layout.kdl && exit 0; sleep 1; done; cat cache/zellij/*/session_info/*/session-layout.kdl; exit 1'
 # A reboot empties /tmp, and with it what the agents last reported.
-sh 'rm -f /tmp/agenttij/"${PWD##*/}".*'
-restart
+restart --reboot
 wait terminals=6 --timeout 15
 wait 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *'
 # The group behind it was rebuilt running its conversation, not its template.

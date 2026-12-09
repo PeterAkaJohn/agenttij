@@ -8,7 +8,8 @@
     harness.py expect <session> <check>...
     harness.py wait <session> <check>... [--timeout 10]
     harness.py reload <session>
-    harness.py restart <session>            killed and resurrected, as after a reboot
+    harness.py restart <session> [--reboot] killed and resurrected; --reboot empties
+                                            what agents reported, as a reboot does /tmp
     harness.py report <session> <pane> <status> [--cwd DIR]   what the hook says
     harness.py sh <session> <script>        runs in the session's directory
     harness.py pipe <session> <name> [payload]  `zellij pipe`, to no plugin in particular
@@ -443,6 +444,11 @@ def restart(a):
     deadline = time.time() + 10
     while time.time() < deadline and (server_pid(a.session) or running(m["client"])):
         time.sleep(0.2)
+    # Not before the kill: a sidebar still running sees its agents go and
+    # rewrites its snapshot without them, which a reboot never gives it time to.
+    if a.reboot:
+        for left in STATE.glob(f"{glob_escape(a.session)}.*"):
+            left.unlink(missing_ok=True)
     m["client"] = launch(a.session, m["size"], f"attach {shlex.quote(a.session)}")
     (d / "meta.json").write_text(json.dumps(m))
     if not settle(a.session, ["where.sidebar=tiled", "title.sidebar!=*.wasm*"], 20, quiet=True):
@@ -768,7 +774,9 @@ def build_parser():
     w = command("wait", lambda a: settle(a.session, a.checks, a.timeout), ("checks", "+"))
     w.add_argument("--timeout", type=float, default=10)
     command("reload", reload)
-    command("restart", restart)
+    rs = command("restart", restart)
+    rs.add_argument("--reboot", action="store_true",
+                    help="empty what the agents reported while nothing runs, as a reboot does")
     r = command("report", report, ("pane", None), ("status", None))
     r.add_argument("--cwd", default=str(REPO),
                    help="where the agent works, relative to the session's directory")
