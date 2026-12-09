@@ -431,6 +431,9 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   the workspace is empty. Reconcile therefore runs on every update, moved or not,
   and only the *redraw* is skipped. `walk` also refuses to show a pane no list has
   ever named.
+  0.46 sends a pane list only when something changed - measured: none in twenty idle seconds, four after a parked pane was closed from outside, two after a focus move.
+  Four is more than a closed member waits for (`GRACE_MISSING`), so it leaves its group; a member that never appeared waits for ten (`GRACE_NEW`), which a quiet session may never send.
+  Not reproduced, since it takes Zellij answering with an id for a pane it never made.
 - **The pane list also goes *backwards*.** A pane that has been listed alive can
   be absent from the next list and back in the one after - it happens as the
   pane is suppressed. Traced through a burst of `Alt m`: `[0,1,2,3,4,5]`, then
@@ -469,9 +472,10 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   `/proc/<server>/stat` over a minute, children included; a single run moves by
   a millisecond. `get_session_list` is not cheap either: it dials every live
   session's socket, so it is asked when the sessions change rather than on a
-  clock. `SessionUpdate` arrives every second whether or not a pane
+  clock. `SessionUpdate` arrived every second on 0.45 whether or not a pane
   moved, and rebuilding and redrawing on all of them doubled the bill for
-  nothing - compare the pane list and return early.
+  nothing - compare the pane list and return early. 0.46 sends it only on a
+  change, a title or the focus included.
 - **A path a plugin hands Zellij is read in the plugin's filesystem, not
   yours.** `translate_plugin_path` (`plugins/zellij_exports.rs`) rewrites
   anything starting with `/tmp`, `/host`, `/data` or `/cache` — so opening a pane

@@ -447,10 +447,10 @@ impl ZellijPlugin for Sidebar {
                 self.absorb_scan(&stdout, &context)
             }
             Event::SessionUpdate(sessions, _) => {
-                // Zellij sends this every second whether or not anything moved.
-                // An identical pane list means there is nothing new to draw, and
-                // redrawing anyway cost a second full render every second,
-                // forever. The scan tick keeps ages fresh.
+                // Zellij 0.45 sent this every second whether or not anything
+                // moved; 0.46 sends it when something changed, which includes a
+                // title or the focus. An identical pane list means there is
+                // nothing new to draw. The scan tick keeps ages fresh.
                 let names: Vec<String> = sessions
                     .iter()
                     .map(|session| session.name.clone())
