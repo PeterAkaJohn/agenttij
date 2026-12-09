@@ -324,6 +324,7 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   a peek hidden with `Alt f` lived on unseen, re-reading its pane every second.
   0.45 sends floating plugins `Visible(false)` when their layer hides, and a peek
   or the keybind list closes itself on it.
+  0.46 also sends it when nobody can see the tab: the last client detached, or every client is on another tab (`shown_plugin_ids`, read in source), so they close then too.
 - **A live view needs `ReadPaneContents` *and* `WriteToStdin`.** 0.46 lets a
   plugin have Zellij draw another pane, of any session on this machine, inside
   its own (`set_live_view`), which is what a peek is now: live and in colour,
@@ -366,7 +367,9 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   prints a lone sidebar (measured). Neither
   proves a *hidden* pane was closed rather than merely parked; for that count the
   processes the session's server owns
-  (`ps --ppid "$(pgrep -f "^[^ ]*zellij --server .*/<session>$")"`).
+  (`ps --ppid "$(pgrep -f "^[^ ]*zellij --server .*/<id>$")"`).
+  Since 0.46 a new session's server and socket are named by its id, not its name: the id is the folder under `session_info` whose `session-metadata.kdl` says `name "<session>"`, as `scripts/e2e/past.txt` finds it.
+  A session from before the upgrade keeps its name in that place.
 - **0.45 turns a stack into suppressed panes.** `stacked_pane_list` is on by
   default: on every render the collapsed members of a stack leave the tiled
   panes and are filed as suppressed, under their own ids (`groupify_all`,
