@@ -471,7 +471,8 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
 - **Host calls are round-trips; do not make them per group per render.** Asking
   `get_pane_cwd` / `get_pane_running_command` for every group on every rebuild made
   navigation lag, because rebuilds burst exactly when you are moving around.
-  Cache per pane and refresh on a slow tick.
+  Cache per pane, and let Zellij say when an answer changes: it reads every pane that printed something once a second, parked ones included, and sends `CommandChanged` and `CwdChanged`.
+  Refreshing one pane per tick instead took nine seconds to notice a `cd` in a session of nine panes (`heard.txt`).
 - **The tick is the whole cost.** Idling beside five groups of three the sidebar
   cost 12ms of CPU a second, server and scan together; the scan alone is 5ms of
   the 8 left. It was five processes a tick (`date` and three `cat`s, 4.7ms

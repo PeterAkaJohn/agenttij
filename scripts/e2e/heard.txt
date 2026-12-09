@@ -1,0 +1,17 @@
+# What a pane runs and where it works are heard as they change, however many
+# panes the session holds: Zellij says so (`CommandChanged`, `CwdChanged`). The
+# sidebar used to ask one pane per tick, so with nine a change took up to nine
+# seconds to show.
+start layouts/agenttij-workspace.kdl --group ';;'
+expect terminals=3 parked=2
+keys '\033g'
+wait terminals=6
+keys '\033g'
+wait terminals=9 focus=slot
+sh 'ln -s "$(command -v sleep)" codex'
+# A plain row is named after where its pane works.
+keys 'cd /usr\r'
+wait 'drawn.sidebar=›·*usr *' --timeout 3
+# And a pane that starts an agent no hook reports on is one, first in the list.
+keys '$AGENTTIJ_SESSION_DIR/codex 600\r'
+wait 'drawn.sidebar=›[?]*usr *' --timeout 3

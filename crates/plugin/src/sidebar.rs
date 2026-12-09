@@ -196,8 +196,8 @@ pub struct Sidebar {
     ///
     /// Both are host round-trips, and asking per row on every rebuild made the
     /// sidebar lag under the burst of updates that arrives exactly when you are
-    /// moving around in it. Asked once per pane and refreshed on a slow tick, so
-    /// a `cd` still shows up.
+    /// moving around in it. Asked once per pane; after that Zellij says when
+    /// either changes (`CommandChanged`, `CwdChanged`), so a `cd` still shows up.
     cwds: BTreeMap<u32, String>,
     programs: BTreeMap<u32, String>,
     /// What brings each agent's conversation back, by pane, for the snapshot:
@@ -215,10 +215,6 @@ pub struct Sidebar {
     /// asked about — so a `cd` re-asks and nothing else does. Only panes nothing
     /// reports on need this; an agent's hook has already answered it.
     roots: BTreeMap<u32, (String, String)>,
-    /// The pane whose cached answers are refreshed next. One per tick, so a
-    /// stale `cd` is noticed without a burst of round-trips landing on whatever
-    /// keypress happens to be in flight.
-    refresh_next: usize,
     /// Ticks until the session list is re-read.
     sessions_in: u8,
     /// The sessions the last `SessionUpdate` named, to ask again when they move.
@@ -386,6 +382,8 @@ impl ZellijPlugin for Sidebar {
             EventType::RunCommandResult,
             EventType::Key,
             EventType::PermissionRequestResult,
+            EventType::CommandChanged,
+            EventType::CwdChanged,
         ]);
         // A peek hidden with the floating layer (`Alt f`, a click on a tiled
         // pane) used to live on unseen, re-reading its pane every second. Since
@@ -466,6 +464,21 @@ impl ZellijPlugin for Sidebar {
                     return self.absorb_host(&host, exit, &stdout);
                 }
                 self.absorb_scan(&stdout, &context)
+            }
+            // Zellij reads every pane that printed something once a second,
+            // parked ones included, and says when what it runs or where it works
+            // changed. The tick used to ask the same of one pane per second.
+            Event::CommandChanged(PaneId::Terminal(pane), command, _, _) => {
+                self.heard_command(pane, command);
+                false
+            }
+            Event::CwdChanged(PaneId::Terminal(pane), cwd, _) => {
+                let now = cwd.to_string_lossy().into_owned();
+                if let Some(known) = self.cwds.get_mut(&pane).filter(|known| **known != now) {
+                    *known = now;
+                    self.last_scan = None;
+                }
+                false
             }
             Event::SessionUpdate(sessions, _) => {
                 // Zellij 0.45 sent this every second whether or not anything
@@ -819,27 +832,6 @@ impl Sidebar {
         // three times and then left alone.
         if self.config.dirs && self.home.is_empty() {
             self.ask_for_dirs();
-        }
-
-        // One pane per tick rather than everything at once: the answers go stale
-        // slowly (a `cd`, a program starting), and a burst of round-trips is
-        // exactly what makes a keypress wait. Asked again in place rather than
-        // dropped for the next rebuild to ask: rebuilds skip unchanged scans, and
-        // an agent with no hook went unnoticed for longer than it worked.
-        let known: BTreeSet<u32> = self
-            .cwds
-            .keys()
-            .chain(self.programs.keys())
-            .chain(self.running.keys())
-            .copied()
-            .collect();
-        let known: Vec<u32> = known.into_iter().collect();
-        if !known.is_empty() {
-            self.refresh_next = (self.refresh_next + 1) % known.len();
-            let pane = known[self.refresh_next];
-            if self.ask_again(pane) {
-                self.last_scan = None;
-            }
         }
 
         // Not while the grant is pending either: a command issued then is
@@ -2307,43 +2299,24 @@ impl Sidebar {
         found
     }
 
-    /// Asks the host again what a pane runs and where, for whichever of the
-    /// caches hold it, and says whether any answer changed. A pane that is gone
-    /// leaves them.
-    fn ask_again(&mut self, pane: u32) -> bool {
-        let here =
-            |known: &PaneSnapshot| known.session == self.current_session && known.pane == pane;
-        if !self.panes.iter().any(here) {
-            self.cwds.remove(&pane);
-            self.programs.remove(&pane);
-            self.running.remove(&pane);
-            return false;
-        }
+    /// What Zellij says a pane runs now, for whichever of the caches hold it.
+    /// Updated in place rather than dropped for the next rebuild to ask:
+    /// rebuilds skip unchanged scans, so a change says so (`last_scan`), and an
+    /// agent with no hook went unnoticed for longer than it worked.
+    fn heard_command(&mut self, pane: u32, command: Vec<String>) {
         let mut moved = false;
-        if self.running.contains_key(&pane) || self.programs.contains_key(&pane) {
-            let command = get_pane_running_command(PaneId::Terminal(pane)).unwrap_or_default();
-            if let Some(program) = self.programs.get_mut(&pane) {
-                let name = panes::program_name(&command, "");
-                moved |= *program != name;
-                *program = name;
-            }
-            if let Some(running) = self.running.get_mut(&pane) {
-                moved |= *running != command;
-                *running = command;
-            }
+        if let Some(program) = self.programs.get_mut(&pane) {
+            let name = panes::program_name(&command, "");
+            moved |= *program != name;
+            *program = name;
         }
-        // A pane that cannot say keeps what it was known by: a resurrected one
-        // is told its group's directory, and has none of its own until started.
-        if self.cwds.contains_key(&pane) {
-            let now = get_pane_cwd(PaneId::Terminal(pane))
-                .map(|cwd| cwd.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if let Some(cwd) = self.cwds.get_mut(&pane).filter(|_| !now.is_empty()) {
-                moved |= *cwd != now;
-                *cwd = now;
-            }
+        if let Some(running) = self.running.get_mut(&pane) {
+            moved |= *running != command;
+            *running = command;
         }
-        moved
+        if moved {
+            self.last_scan = None;
+        }
     }
 
     /// Reads one unhooked agent's screen every other tick, each in turn: one
