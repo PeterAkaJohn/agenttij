@@ -9,6 +9,13 @@ expect terminals=6
 keys d
 wait terminals=3 procs=3 visible=terminal_0
 
+# A group that is not on screen, every pane of it parked: Zellij 0.46 closes a
+# hidden pane, where 0.45 put it back over the workspace instead.
+keys '\033g'
+wait terminals=6 visible=terminal_6 procs=6
+keys '\033s' k d d
+wait terminals=3 procs=3 visible=terminal_6
+
 keys '\033l'
 wait focus=slot
 keys 'sleep 300\r'

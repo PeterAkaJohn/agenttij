@@ -343,12 +343,12 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   second. `hide_pane_with_id` files a pane under its own id (`suppress_pane`,
   same file, with a comment saying so), so hide-the-old / show-the-new chains
   safely.
-- **Closing a hidden pane un-hides it instead.** `close_pane` returns early for
-  a suppressed id and hands it to `replace_pane_with_suppressed_pane`
-  (`tab/mod.rs`) — the plugin API always passes `ignore_suppressed_panes: false`,
-  so there is no way to ask for the other behaviour. Show the pane first, then
-  close it; `delete` in the sidebar shows even panes it believes are visible,
-  because a pane list one second stale is exactly how you hit the bad path.
+- **Before 0.46, closing a hidden pane un-hid it instead.** `close_pane` handed
+  a suppressed id to `replace_pane_with_suppressed_pane` (`tab/mod.rs`), which put
+  it back over the workspace: deleting a group of three emptied the tab, sidebar
+  and all. So `delete` showed every pane before closing it.
+  0.46 drops a pane that was hidden by itself (`hide_pane_with_id`), which is how the sidebar parks, so `delete` just closes.
+  A pane hidden *behind another* (a replacement, or a stack member) still comes back on close; the sidebar makes neither.
 - **`list-panes` counts suppressed panes; `dump-layout` does not.** So a pane
   count from `list-panes` says nothing about what is on screen — in solo mode it
   reads exactly like a pane that refused to park, which cost a long chase after a

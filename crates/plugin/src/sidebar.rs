@@ -709,7 +709,6 @@ impl ZellijPlugin for Sidebar {
                 {
                     let closing = self.groups.closing(pane, true);
                     for pane in closing {
-                        show_pane_with_id(PaneId::Terminal(pane), false, false);
                         close_pane_with_id(PaneId::Terminal(pane));
                     }
                 }
@@ -1775,15 +1774,6 @@ impl Sidebar {
         let successor = self.successor(agent, &closing);
 
         for pane in &closing {
-            // Show it first, even when it is already on screen. Zellij reads a
-            // close for a *suppressed* pane as "put it back": `close_pane`
-            // (tab/mod.rs) hands it to `replace_pane_with_suppressed_pane`
-            // instead of closing it, which un-suppresses it over whatever is on
-            // screen — measured: deleting a row of three emptied the tab, taking
-            // the sidebar with it. Showing a pane that is already visible only
-            // costs a log line, and asking our pane list which ones are parked
-            // would trust it for a second longer than it is true.
-            show_pane_with_id(PaneId::Terminal(*pane), false, false);
             close_pane_with_id(PaneId::Terminal(*pane));
         }
         if agent.kind == Kind::Row {
