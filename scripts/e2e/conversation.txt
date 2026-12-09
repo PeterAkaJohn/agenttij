@@ -8,8 +8,13 @@ keys '\033l'
 wait focus=terminal_0
 keys 'agenttij group new --cwd $AGENTTIJ_SESSION_DIR/web --show\r'
 wait terminals=6 'drawn.sidebar=›* web * 3 *' 'drawn.sidebar=* agenttij * 3 *'
+# An agent nobody has typed into has an id and nothing saved under it, so it
+# comes back as the template has it rather than failing to resume.
 report terminal_0 idle --resume sleep --conversation 700
-report terminal_3 idle --cwd web --resume sleep --conversation 701
+sh 'sleep 2; ! grep -q "sleep 700" cache/agenttij/sessions/*'
+sh 'echo "{}" > 700.jsonl && echo "{}" > 701.jsonl'
+report terminal_0 done --resume sleep --conversation 700
+report terminal_3 done --cwd web --resume sleep --conversation 701
 sh 'for i in 1 2 3 4 5 6; do grep -q "	sleep 700	" cache/agenttij/sessions/* && grep -q "	sleep 701	" cache/agenttij/sessions/* && exit 0; sleep 1; done; cat cache/agenttij/sessions/*; exit 1'
 sh 'for i in 1 2 3 4 5 6; do grep -qs "args \"701\"" cache/zellij/*/session_info/*/session-layout.kdl && exit 0; sleep 1; done; cat cache/zellij/*/session_info/*/session-layout.kdl; exit 1'
 # A reboot empties /tmp, and with it what the agents last reported.

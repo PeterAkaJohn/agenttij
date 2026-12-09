@@ -225,10 +225,13 @@ def read(session, pane):
 def report(a):
     """Runs the real hook as an agent in that pane would: in the session's own
     environment, since the hook may call `zellij`, and with the session id an
-    agent passes on stdin when there is one."""
+    agent passes on stdin when there is one. Its transcript is `<id>.jsonl` in
+    the session's directory, which a scenario writes once there is one."""
     hook_env = {k: v for k, v in env(a.session).items() if k not in ("PWD", "CLAUDE_PROJECT_DIR")}
     hook_env.update(ZELLIJ_SESSION_NAME=a.session, ZELLIJ_PANE_ID=a.pane.rpartition("_")[2])
-    stdin = json.dumps({"session_id": a.conversation}) if a.conversation else ""
+    stdin = json.dumps({"session_id": a.conversation,
+                        "transcript_path": str(home(a.session) / f"{a.conversation}.jsonl")}) \
+        if a.conversation else ""
     subprocess.run(["sh", str(REPO / "plugins/agenttij/hooks/agenttij-state.sh"), a.status,
                     *([a.resume] if a.resume else [])], env=hook_env,
                    cwd=home(a.session) / a.cwd, input=stdin, text=True, check=True)

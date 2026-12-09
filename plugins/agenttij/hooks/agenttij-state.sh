@@ -27,14 +27,19 @@ fi
 
 w="${CLAUDE_PROJECT_DIR:-$PWD}"
 
-# Parameter expansion rather than a JSON parser: one field, and no process.
+# Parameter expansion rather than a JSON parser: two fields, and no process.
+# Only a conversation with something saved can be resumed: an agent nobody has
+# typed into has an id already, and `--resume` with it fails.
 u=""
 case $j in
-*'"session_id"'*)
+*'"session_id"'*'"transcript_path"'* | *'"transcript_path"'*'"session_id"'*)
     i=${j#*'"session_id"'}
     i=${i#*\"}
     i=${i%%\"*}
-    case $i in '' | *[!A-Za-z0-9-]*) ;; *) [ -n "${2:-}" ] && u="$2 $i" ;; esac
+    t=${j#*'"transcript_path"'}
+    t=${t#*\"}
+    t=${t%%\"*}
+    case $i in '' | *[!A-Za-z0-9-]*) ;; *) [ -n "${2:-}" ] && [ -s "$t" ] && u="$2 $i" ;; esac
     ;;
 esac
 
