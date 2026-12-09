@@ -96,8 +96,9 @@ enum Field {
     Hosts,
     /// A new name for this session, prefilled with the one it has.
     Session,
-    /// An answer for the agent in this pane, which is waiting on you.
-    Reply(u32),
+    /// An answer for the agent in this pane of this session, which is waiting
+    /// on you.
+    Reply(String, u32),
 }
 
 /// Something that cannot be undone, waiting for the second press that does it.
@@ -1658,17 +1659,18 @@ impl Sidebar {
                 true
             }
             // An answer for an agent waiting on you, typed here and sent with
-            // Enter - only when the layout asked for it, and only to a row of
-            // this session that is waiting.
+            // Enter - only when the layout asked for it, and only to a row on
+            // this machine that is waiting, in this session or another.
             BareKey::Char('R') => {
                 let waiting = self.selected_agent().filter(|agent| {
                     self.config.reply
                         && agent.kind == Kind::Row
                         && agent.status == Status::NeedsInput
-                        && self.is_here(agent)
+                        && agent.host.is_empty()
                 });
                 if let Some(agent) = waiting {
-                    self.typing = Some((Field::Reply(agent.pane), String::new()));
+                    let field = Field::Reply(agent.session.clone(), agent.pane);
+                    self.typing = Some((field, String::new()));
                 }
                 true
             }
@@ -1939,12 +1941,19 @@ impl Sidebar {
     /// into its pane - which is also all an empty answer sends, for a prompt
     /// whose default is the answer. Checked again here, because a second has
     /// passed since `R` and the agent may have moved on.
-    fn reply(&mut self, pane: u32, answer: &str) {
+    ///
+    /// Another session's pane is written to by its own server, which Zellij
+    /// asks on our behalf (0.46); a session on another machine is out of reach.
+    fn reply(&mut self, session: &str, pane: u32, answer: &str) {
         let still_waiting = self.agents.iter().any(|agent| {
-            agent.pane == pane && self.is_here(agent) && agent.status == Status::NeedsInput
+            agent.pane == pane
+                && agent.session == session
+                && agent.host.is_empty()
+                && agent.status == Status::NeedsInput
         });
         if self.config.reply && still_waiting {
-            write_chars_to_pane_id(&format!("{answer}\r"), PaneId::Terminal(pane));
+            let answer = format!("{answer}\r").into_bytes();
+            write_to_session_pane(session, PaneId::Terminal(pane), answer);
         }
     }
 
@@ -2004,7 +2013,7 @@ impl Sidebar {
                 Field::Project(project) => self.name_project(&project.clone(), typed.trim()),
                 Field::Hosts => self.watch_hosts(&typed),
                 Field::Session => self.rename_session(typed.trim()),
-                Field::Reply(pane) => self.reply(*pane, &typed),
+                Field::Reply(session, pane) => self.reply(session, *pane, &typed),
             },
             // Dropped: what was being typed was taken on the way in.
             BareKey::Esc => {}
@@ -2764,7 +2773,7 @@ impl Sidebar {
                 Field::Project(_) => "name",
                 Field::Hosts => "hosts",
                 Field::Session => "session",
-                Field::Reply(_) => "reply",
+                Field::Reply(..) => "reply",
             };
             return Some(format!("{what}: {typed}▏"));
         }

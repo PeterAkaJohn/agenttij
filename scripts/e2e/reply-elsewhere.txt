@@ -1,0 +1,14 @@
+# R answers an agent waiting in another session on this machine too: Zellij has
+# that session's own server type it in (0.46). From a sidebar listing them all.
+start layouts/agenttij-workspace.kdl --group ';;' --set reply=true --set scope=all
+sh 'mkdir away && echo "read answer; echo \"got \$answer\" > answered; sleep 600" > away/wait.sh && printf "layout { pane command=\"sh\" cwd=\"%s\" { args \"wait.sh\"; }; }" "$(pwd)/away" > away.kdl && zellij --layout away.kdl attach -b e2e-reply-elsewhere-away'
+report terminal_0 needs-input --in e2e-reply-elsewhere-away --cwd away
+keys '\033h'
+wait focus=sidebar 'drawn.sidebar=*⚠*⇢away*'
+# Two projects, a header over each: the waiting row is the last line.
+keys j j
+wait 'drawn.sidebar=›⚠*⇢away*'
+keys R
+wait 'drawn.sidebar=reply: *'
+keys 'yes' '\r'
+sh 'for i in 1 2 3 4 5 6; do grep -qx "got yes" away/answered && exit 0; sleep 1; done; exit 1'

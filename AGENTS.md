@@ -82,8 +82,9 @@ keep `crates/plugin` to wiring, host calls and drawing.
   signals the pane's shell, which ignores it, so there is no other way to stop a
   runaway. `R` answers an agent that is waiting on you, and only where a layout
   set `reply "true"` (off otherwise): the answer is typed into the sidebar and
-  sent with Enter, to a group of this session whose status is needs-input, checked
-  again as it is sent. The argument for it: a question you can read in a peek
+  sent with Enter, to a group on this machine whose status is needs-input, checked
+  again as it is sent - in another session too, whose own server Zellij has type
+  it (`write_to_session_pane`, 0.46). The argument for it: a question you can read in a peek
   and answer in two keys is the commonest reason to leave the sidebar at all.
   Nothing else may write, and adding anything that does means arguing with this
   line first.

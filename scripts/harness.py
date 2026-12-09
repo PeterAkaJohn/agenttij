@@ -10,7 +10,7 @@
     harness.py reload <session>
     harness.py restart <session> [--reboot] killed and resurrected; --reboot empties
                                             what agents reported, as a reboot does /tmp
-    harness.py report <session> <pane> <status> [--cwd DIR]   what the hook says
+    harness.py report <session> <pane> <status> [--cwd DIR] [--in SESSION]   what the hook says
     harness.py sh <session> <script>        runs in the session's directory
     harness.py pipe <session> <name> [payload]  `zellij pipe`, to no plugin in particular
     harness.py stop <session> [--keep]
@@ -232,7 +232,7 @@ def report(a):
     agent passes on stdin when there is one. Its transcript is `<id>.jsonl` in
     the session's directory, which a scenario writes once there is one."""
     hook_env = {k: v for k, v in env(a.session).items() if k not in ("PWD", "CLAUDE_PROJECT_DIR")}
-    hook_env.update(ZELLIJ_SESSION_NAME=a.session, ZELLIJ_PANE_ID=a.pane.rpartition("_")[2])
+    hook_env.update(ZELLIJ_SESSION_NAME=a.elsewhere or a.session, ZELLIJ_PANE_ID=a.pane.rpartition("_")[2])
     stdin = json.dumps({"session_id": a.conversation,
                         "transcript_path": str(home(a.session) / f"{a.conversation}.jsonl")}) \
         if a.conversation else ""
@@ -363,7 +363,11 @@ def start(a):
     # so a scenario using `--set` drives the sidebar with its own keys.
     for setting in a.set or []:
         key, _, value = setting.partition("=")
-        layout = re.sub(r'(?m)^( *)solo "true"$', lambda m: f'{m[0]}\n{m[1]}{key} "{value}"', layout)
+        written = rf'(?m)^( *){re.escape(key)} ".*"$'
+        if re.search(written, layout):
+            layout = re.sub(written, lambda m: f'{m[1]}{key} "{value}"', layout)
+        else:
+            layout = re.sub(r'(?m)^( *)solo "true"$', lambda m: f'{m[0]}\n{m[1]}{key} "{value}"', layout)
     groups = set(re.findall(r'(?m)^ *group "(.*)"$', layout))
     if len(groups) > 1:
         raise Failed("the layout disagrees with itself about `group`")
@@ -797,6 +801,8 @@ def build_parser():
                    help="where the agent works, relative to the session's directory")
     r.add_argument("--resume", help="how the agent resumes a conversation, `claude --resume`")
     r.add_argument("--conversation", help="the session id it passes the hook")
+    r.add_argument("--in", dest="elsewhere", metavar="SESSION",
+                   help="the session the agent is in, when it is another the scenario made")
     command("sh", shell, ("script", None))
     p = command("pipe", lambda a: action_pipe(a.session, a.name, a.payload), ("name", None))
     p.add_argument("payload", nargs="?")

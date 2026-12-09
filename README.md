@@ -184,7 +184,7 @@ Peeking exists so you rarely need it.
 
 ### Answer or stop an agent from the sidebar
 
-- `R` answers an agent that is waiting on you: type the answer in the sidebar and `Enter` sends it, after checking the agent is still waiting.
+- `R` answers an agent that is waiting on you, in this session or another on the machine: type the answer in the sidebar and `Enter` sends it, after checking the agent is still waiting.
   It is off unless the layout sets `reply "true"`.
 - `c` `c` interrupts an agent without going to it, by sending it a Ctrl-C.
   It asks first.

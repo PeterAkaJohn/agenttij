@@ -51,7 +51,7 @@ Measured, not assumed, and every idea below is bent around them.
   A popup rather than a floating pane, as are the list, the palette and the picker the sidebar opens: Zellij saves floating panes with the session, and one open when it was saved came back after a restart.
   It cost `ReadPaneContents`, the first permission added since the installer started granting them, so the installer has to run again after an update: a session still running an older build rewrites the grant without it, and the next sidebar sits on an invisible prompt.
 - **On the web**: `s` opens Zellij's share screen, and the sidebar says on its first line while the session is shared.
-- **Answering a waiting agent** (`R`, with `reply "true"` in the layout): typed in the sidebar, sent with Enter, to a group that is waiting.
+- **Answering a waiting agent** (`R`, with `reply "true"` in the layout): typed in the sidebar, sent with Enter, to a group that is waiting, in any session on the machine.
 - **Agents asking for panes**: `agenttij` and its MCP server let an agent list the groups, add a pane to its own, open a group (in a worktree, if asked), show a pane, read one, wait on a group's agent, and close what it opened; parked unless asked to show. A Claude Code plugin carries the tools, the status hooks, and skills for using them and for delegating a task to a second agent.
 - **A harness and e2e scenarios**: sealed Zellij sessions driven by real keystrokes, reading what the sidebar draws, run in CI against the Zellij the plugin is built for.
 
