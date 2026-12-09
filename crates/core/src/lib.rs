@@ -14,6 +14,7 @@ pub mod group;
 pub mod help;
 pub mod jump;
 pub mod order;
+pub mod overlay;
 pub mod panes;
 pub mod project;
 pub mod reading;

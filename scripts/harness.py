@@ -39,8 +39,9 @@ A check is <key>=<glob> or <key>!=<glob>:
     read.P                         yes once a look covers P's last report
     drawn.P                        a line P has on screen (`!=`: none does);
                                    the sidebar's cursor is the `›` in column one
-A pane P is terminal_N, plugin_N, `sidebar`, `slot` (the one terminal shown), or
-`floating` (the first floating pane: a peek, the palette).
+A pane P is terminal_N, plugin_N, `sidebar`, `slot` (the one terminal shown),
+`floating` (the first floating pane: a palette a binding opened), or `screen`,
+the whole of it, which is where a popup is read: Zellij lists it nowhere.
 
 A scenario file is these commands one per line, without the session, starting
 with `start`; `sleep <seconds>` waits, `$VARIABLES` are expanded, and
@@ -81,8 +82,10 @@ CLIENT_TROUBLE = (
     "Failed to apply cached resizes",
     "consecutive unknown messages",
 )
-# Logged by Zellij itself on ordinary operations.
-NOISE = ("Vertical relayout of tab failed", "did not complete within 1s timeout")
+# Logged by Zellij itself on ordinary operations - the last on resizing a
+# resurrected command pane, which has no terminal until Enter starts it.
+NOISE = ("Vertical relayout of tab failed", "did not complete within 1s timeout",
+         "failed to find terminal fd for id")
 
 
 class Failed(Exception):
@@ -310,7 +313,14 @@ def check(state, text):
     if key.startswith("drawn."):
         pane = key.partition(".")[2]
         pane = (state or {}).get(pane) or pane
-        lines = drawn(state["session"], pane) if state else []
+        # A popup is no pane: Zellij lists it nowhere, so it is read off the
+        # whole screen.
+        if not state:
+            lines = []
+        elif pane == "screen":
+            lines = [line.rstrip() for line in screen(state["session"])]
+        else:
+            lines = drawn(state["session"], pane)
         hit = any(fnmatch.fnmatchcase(line, want) for line in lines)
         return hit == (op == "="), " | ".join(line for line in lines if line.strip())
     if key == "focus" and want in ("sidebar", "slot") and state is not None:

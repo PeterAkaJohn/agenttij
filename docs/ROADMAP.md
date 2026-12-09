@@ -48,6 +48,7 @@ Measured, not assumed, and every idea below is bent around them.
 - **Status for agents without a hook**, read off their screens with `dump-screen`, and found by what they run as well as by title.
   What a pane runs and where it works is heard from Zellij as it changes (`CommandChanged`, `CwdChanged`), not asked a pane at a time.
 - **A live peek**: Zellij's own view of the pane, in colour, for any session on the machine; a pane on another machine is still read over ssh.
+  A popup rather than a floating pane, as are the list, the palette and the picker the sidebar opens: Zellij saves floating panes with the session, and one open when it was saved came back after a restart.
   It cost `ReadPaneContents`, the first permission added since the installer started granting them, so the installer has to run again after an update: a session still running an older build rewrites the grant without it, and the next sidebar sits on an invisible prompt.
 - **On the web**: `s` opens Zellij's share screen, and the sidebar says on its first line while the session is shared.
 - **Answering a waiting agent** (`R`, with `reply "true"` in the layout): typed in the sidebar, sent with Enter, to a group that is waiting.

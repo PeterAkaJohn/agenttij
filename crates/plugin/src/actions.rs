@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use agenttij_core::overlay::{self, Area};
 use agenttij_core::{panes, Agent, Config, PaneSnapshot};
 use zellij_tile::prelude::*;
 
@@ -87,8 +88,6 @@ pub fn clear_row_request() {
     run_command(&words, BTreeMap::new());
 }
 
-/// Opens the directory picker: this plugin again, floating, listing places to
-/// start rather than places to go.
 /// Opens Zellij's own share screen, where a session is shared on the web, its
 /// server started and a login made. Its own and not ours: sharing from here
 /// needs `StartWebServer`, a new permission, and a new permission is one a
@@ -97,23 +96,38 @@ pub fn share() -> Option<PaneId> {
     open_plugin_pane_floating("zellij:share", BTreeMap::new(), None, BTreeMap::new())
 }
 
-pub fn pick_dir(own_url: &str) -> Option<PaneId> {
-    // Exactly what the `Alt G` binding says, or that binding would open a second
-    // picker instead of this one.
+/// Opens the directory picker: this plugin again, over the screen, listing
+/// places to start rather than places to go.
+pub fn pick_dir(own_url: &str, frame: Frame) {
     let configuration = BTreeMap::from([
         ("dirs".to_owned(), "true".to_owned()),
         ("pane_title".to_owned(), "open in".to_owned()),
     ]);
-    let coordinates = FloatingPaneCoordinates::new(
-        Some("20%".to_owned()),
-        Some("15%".to_owned()),
-        Some("60%".to_owned()),
-        Some("60%".to_owned()),
-        None,
-        None,
-    );
+    popup(own_url, configuration, frame, (20, 15), (60, 60));
+}
 
-    open_plugin_pane_floating(own_url, configuration, coordinates, BTreeMap::new())
+/// What a popup is placed against: the screen, and where the sidebar's content
+/// starts on it (`snapshot::popup_frame`).
+pub type Frame = (Area, (usize, usize));
+
+/// Opens this plugin again as a popup, in the mode `configuration` names, `at`
+/// and `size` percentages of the screen. Not a floating pane: Zellij saves those
+/// with the session, so one open when it was saved came back after a restart,
+/// focused, over everything. A popup is also this client's alone, and closing
+/// it hands the keyboard back to the sidebar without moving focus at all.
+fn popup(
+    own_url: &str,
+    mut configuration: BTreeMap<String, String>,
+    (screen, origin): Frame,
+    at: (usize, usize),
+    size: (usize, usize),
+) {
+    configuration.insert("popup".to_owned(), "true".to_owned());
+    let (line, column, width, height) = overlay::place(screen, origin, at, size);
+    // Zellij's own bindings included: any key closes a peek or the list, and a
+    // palette is typed into.
+    let options = PopupOptions::default().capture_all_keys(true);
+    open_plugin_popup_with_options(own_url, configuration, line, column, width, height, options);
 }
 
 /// Opens a terminal in a directory, taking the slot like anything else.
@@ -313,21 +327,19 @@ fn own_cwd() -> PathBuf {
     get_plugin_ids().initial_cwd
 }
 
-/// Opens the keybind list: this plugin again, floating, in help mode.
+/// Opens the keybind list: this plugin again, over the screen, in help mode.
 ///
-/// Same shape as a peek and for the same reason — a plugin pane can hold focus
-/// and read the key that dismisses it, which no other kind of pane can.
-pub fn help(own_url: &str) -> Option<PaneId> {
-    // Exactly what the `Alt ?` binding says, or it would open a second list.
+/// Most of the screen: the list is long, and at 70% the half for the keys that
+/// work anywhere did not fit on a laptop.
+pub fn help(own_url: &str, frame: Frame) {
     let configuration = BTreeMap::from([
         ("help".to_owned(), "true".to_owned()),
         ("pane_title".to_owned(), "keys".to_owned()),
     ]);
-    open_plugin_pane_floating(own_url, configuration, help_coordinates(), BTreeMap::new())
+    popup(own_url, configuration, frame, (5, 5), (90, 90));
 }
 
-/// Most of the screen: the list is long, and at 70% the half for the keys that
-/// work anywhere did not fit on a laptop.
+/// The same size for the list a binding opens, which floats.
 fn help_coordinates() -> Option<FloatingPaneCoordinates> {
     FloatingPaneCoordinates::new(
         Some("5%".to_owned()),
@@ -390,11 +402,11 @@ pub fn attach(host: &str, session: &str, slot: Option<u32>, solo: bool) -> Optio
     Some(opened)
 }
 
-/// Opens the jump palette: this plugin again, floating, in jump mode.
+/// Opens the jump palette: this plugin again, over the screen, in jump mode.
 ///
-/// Wider than the keybind list and anchored high, because it is a thing you read
-/// while typing rather than a page you consult.
-pub fn jump(own_url: &str, solo: bool) -> Option<PaneId> {
+/// Narrower than the keybind list and anchored high, because it is a thing you
+/// read while typing rather than a page you consult.
+pub fn jump(own_url: &str, solo: bool, frame: Frame) {
     let configuration = BTreeMap::from([
         ("jump".to_owned(), "true".to_owned()),
         ("pane_title".to_owned(), "jump".to_owned()),
@@ -403,26 +415,15 @@ pub fn jump(own_url: &str, solo: bool) -> Option<PaneId> {
         // nothing about your layout and does the safe thing instead.
         ("solo".to_owned(), solo.to_string()),
     ]);
-    let coordinates = FloatingPaneCoordinates::new(
-        Some("20%".to_owned()),
-        Some("15%".to_owned()),
-        Some("60%".to_owned()),
-        Some("60%".to_owned()),
-        None,
-        None,
-    );
-
-    open_plugin_pane_floating(own_url, configuration, coordinates, BTreeMap::new())
+    popup(own_url, configuration, frame, (20, 15), (60, 60));
 }
 
-/// Opens a peek: another instance of this plugin, floating, mirroring an
-/// agent's pane once a second.
+/// Opens a peek: another instance of this plugin, over the screen, mirroring an
+/// agent's pane.
 ///
-/// A peek has to be a plugin pane: a floating pane is only on screen while it
-/// holds focus, so whatever holds it has to be able to take a key and close
-/// itself. A plugin pane can; a command pane would need a program of its own to
-/// read the key, and the mirroring is already done here.
-pub fn preview(agent: &Agent, own_url: &str, config: &Config) -> Option<PaneId> {
+/// A peek has to be this plugin: it takes the key that closes it, and has
+/// Zellij draw the agent's pane inside it.
+pub fn preview(agent: &Agent, own_url: &str, config: &Config, frame: Frame) {
     let mut configuration = BTreeMap::from([
         (
             "peek".to_owned(),
@@ -438,16 +439,5 @@ pub fn preview(agent: &Agent, own_url: &str, config: &Config) -> Option<PaneId> 
         configuration.insert("colors".to_owned(), config.colors_raw.clone());
     }
 
-    // Zellij's default floating pane is 40x10, which re-wraps an agent pane into
-    // unreadable ribbon. Ask for something you can actually read.
-    let coordinates = FloatingPaneCoordinates::new(
-        Some("10%".to_owned()),
-        Some("10%".to_owned()),
-        Some("80%".to_owned()),
-        Some("80%".to_owned()),
-        None,
-        None,
-    );
-
-    open_plugin_pane_floating(own_url, configuration, coordinates, BTreeMap::new())
+    popup(own_url, configuration, frame, (10, 10), (80, 80));
 }

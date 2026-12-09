@@ -1,0 +1,19 @@
+# What the sidebar opens over the screen is not saved with the session. A
+# floating pane is: a peek open when the session was saved came back after a
+# restart, focused, over everything, mirroring whatever pane had its number.
+start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1'
+# Zellij only saves a session that is no longer its layout as written: a second
+# group, running something.
+keys '\033l' '\033g'
+wait terminals=6 visible=terminal_3
+report terminal_3 done
+wait 'drawn.sidebar=*✓ agenttij*'
+keys '\033h' p
+wait 'drawn.screen=*┌ peek agenttij *'
+# The tab's new name says the session was saved with the peek open.
+sh 'zellij -s "$(basename "$(pwd)")" action rename-tab saved'
+sh 'for i in 1 2 3 4 5 6; do grep -qs "saved" cache/zellij/*/session_info/*/session-layout.kdl && break; sleep 1; done; grep -q "saved" cache/zellij/*/session_info/*/session-layout.kdl && ! grep -q "peek" cache/zellij/*/session_info/*/session-layout.kdl'
+restart --reboot
+wait terminals=6 --timeout 15
+sleep 3
+expect floating= 'drawn.screen!=*peek agenttij*'

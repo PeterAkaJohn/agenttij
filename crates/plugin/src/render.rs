@@ -5,7 +5,9 @@
 //! writing the escapes directly lets a status be any colour the user asked for.
 //! Layout arithmetic stays in `agenttij_core::format`, where it is tested.
 
-use agenttij_core::{format, Agent, Colors, Status};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use agenttij_core::{format, overlay, Agent, Colors, Status};
 
 /// Reset everything: colour, and the weight the cursor row is drawn in.
 const RESET: &str = "\u{1b}[0m";
@@ -121,9 +123,32 @@ pub fn draw(view: &View) {
     }
 }
 
+/// How far in from the pane's edges every line is drawn: one cell inside the
+/// frame a popup draws around itself (`frame`), none otherwise. An instance is
+/// a popup or not for all its life, so this is set once and never changes back.
+static INSET: AtomicUsize = AtomicUsize::new(0);
+
 /// Moves to the start of a row, which is where every line begins.
 fn at(row: usize) {
-    print!("\u{1b}[{};1H", row + 1);
+    let inset = INSET.load(Ordering::Relaxed);
+    print!("\u{1b}[{};{}H", row + 1 + inset, 1 + inset);
+}
+
+/// Draws the frame Zellij gives a popup none of, titled, and has everything
+/// drawn after it inside it.
+pub fn frame(title: &str, rows: usize, cols: usize) {
+    INSET.store(0, Ordering::Relaxed);
+    let (top, bottom) = overlay::frame(title, cols);
+    at(0);
+    print!("{top}");
+    for row in 1..rows.saturating_sub(1) {
+        print!("\u{1b}[{};1H│\u{1b}[{};{}H│", row + 1, row + 1, cols);
+    }
+    if rows > 1 {
+        at(rows - 1);
+        print!("{bottom}");
+    }
+    INSET.store(1, Ordering::Relaxed);
 }
 
 fn line(content: &str, row: usize, cols: usize) {

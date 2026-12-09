@@ -64,7 +64,7 @@ docs/          PLAN.md (design and constraints), KEYBINDS.md (every key)
 
 The plugin has two modes in one binary. Without `peek` in its configuration it is
 the sidebar; with it, the instance *is* a peek — it mirrors one pane and closes on
-any key. A peek has to be a plugin pane, so it is this plugin (see the traps).
+any key. A peek has to be a plugin, so it is this plugin (see the traps).
 
 `core` must not gain dependencies — not even `zellij-tile`. The plugin crate
 adapts `SessionInfo` into `core`'s own `PaneSnapshot` at the boundary, which is
@@ -108,6 +108,7 @@ Anything a key does gets a scenario; `harness.py --help` lists the commands and 
   The scenarios in `scripts/e2e/` were checked that way against `b09de72`.
 - **Check titles and focus, not counts.** The bugs fixed alongside the harness (a palette relabelling the pane on screen, `Alt b` with nowhere to go) left every count right; only a title and the focus were wrong.
 - **Read what the sidebar draws off the client, not off Zellij.** Zellij will not hand out a plugin pane's content (next), so the harness replays the client's raw output through just enough of a terminal and cuts the pane out of it: `drawn.sidebar=›*` checks the line the cursor is on (`›` in column one), and `state` prints every line drawn.
+  A popup is in no pane list at all, so `drawn.screen` reads it off the whole screen.
   That is how a group on this machine turned out never to show how many panes it owns - every count and title was right, and the `3` was simply not on screen.
 - **Plugin pane content cannot be read.** `dump-screen` and `subscribe` both return nothing for plugin panes, including third-party ones.
   Verify behaviour through side effects instead - `list-panes`, `list-clients`, `dump-layout`, a file the plugin touches - or through what the client draws, as the harness does.
@@ -329,6 +330,14 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   0.45 sends floating plugins `Visible(false)` when their layer hides, and a peek
   or the keybind list closes itself on it.
   0.46 also sends it when nobody can see the tab: the last client detached, or every client is on another tab (`shown_plugin_ids`, read in source), so they close then too.
+- **A floating pane is saved with the session; a popup is not.** `get_layout_metadata` walks the floating panes, so a peek open when a session was saved came back after a restart, focused, over everything (measured: `plugin_1 floating peek agenttij` after `restart --reboot`).
+  So what the sidebar opens over the screen is a popup (0.46, `open_plugin_popup`): this client's alone, in no pane list, never saved, and closing it moves no focus.
+  Zellij draws a popup with no frame, so the instance draws its own (`render::frame`), and places it from the pane that asked, never left of or above it: from a sidebar on the right it sits against the right edge.
+  It takes every key (`capture_all_keys`), bindings too, so a modified key closes it rather than doing nothing.
+  A binding cannot open a popup (`LaunchOrFocusPlugin` has no such option), so the overlays a binding opens from any pane still float.
+  Zellij only saves a session whose layout is no longer the one it started with, which is why `leftover.txt` opens a second group first.
+- **A host call made in `render` after a print fails.** A plugin command is read from the same stdout the frame is printed to, so a `set_live_view` made after a popup drew its frame did not parse (`expected value at line 1 column 1` in the log) and the peek stayed empty.
+  Make host calls before drawing anything.
 - **A live view needs `ReadPaneContents` *and* `WriteToStdin`.** 0.46 lets a
   plugin have Zellij draw another pane, of any session on this machine, inside
   its own (`set_live_view`), which is what a peek is now: live and in colour,

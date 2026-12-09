@@ -4,7 +4,7 @@
 //! this, and a test checks it against nothing being forgotten.
 
 /// A key and what it does, in the order they are worth learning.
-pub const SIDEBAR_KEYS: [(&str, &str); 29] = [
+pub const SIDEBAR_KEYS: [(&str, &str); 28] = [
     ("j / k", "move"),
     ("Enter", "show this group"),
     ("Tab", "open a group, or fold a project"),
@@ -32,7 +32,6 @@ pub const SIDEBAR_KEYS: [(&str, &str); 29] = [
     ("d d", "close this group, or this pane"),
     ("c c", "interrupt it - Ctrl-C, without going there"),
     ("!", "only what needs you"),
-    ("q / Esc", "dismiss a peek"),
     ("?", "this list"),
 ];
 

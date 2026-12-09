@@ -260,8 +260,9 @@ pub struct Sidebar {
     /// The pane list before this one, so a pane the manifest drops for a single
     /// update is not read as a pane that closed. See `panes::still_alive`.
     previous_panes: Vec<PaneSnapshot>,
-    /// The open peek pane, so `q` can close it and `p` never stacks two.
-    peek: Option<PaneId>,
+    /// What a popup is placed against (`actions::popup`), from the last pane
+    /// list.
+    popup_frame: Option<actions::Frame>,
     /// Lines of the pane this instance is peeking at, when it is a peek.
     peeked: Vec<String>,
     /// The size Zellij mirrors the peeked pane into, once asked; and whether the
@@ -507,6 +508,7 @@ impl ZellijPlugin for Sidebar {
                 }
                 self.watched = watched;
                 self.floating = snapshot::floating(&sessions, self.plugin_id);
+                self.popup_frame = snapshot::popup_frame(&sessions, self.plugin_id);
                 self.unfold(&sessions);
                 self.swap_layout = snapshot::swap_layout(&sessions, self.plugin_id);
                 let shared = snapshot::shared(&sessions);
@@ -610,7 +612,10 @@ impl ZellijPlugin for Sidebar {
                 // and nothing says so — measured, the picker asked twice there
                 // and zoxide was never started. This is the first moment a
                 // command of ours can run.
-                if self.permissions == Permissions::Granted && self.config.help {
+                if self.permissions == Permissions::Granted
+                    && self.config.help
+                    && !self.config.popup
+                {
                     actions::size_help(self.plugin_id);
                 }
                 if self.permissions == Permissions::Granted {
@@ -751,6 +756,15 @@ impl ZellijPlugin for Sidebar {
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
+        let inset = 2 * usize::from(self.config.popup);
+        let (inner_rows, inner_cols) = (rows.saturating_sub(inset), cols.saturating_sub(inset));
+        // Before anything is drawn: a host call made after a print is read
+        // together with it and fails to parse, which left a framed peek empty.
+        let mirrored = self.config.peek.is_some() && self.mirror(inner_rows, inner_cols);
+        if self.config.popup {
+            render::frame(&self.config.title, rows, cols);
+        }
+        let (rows, cols) = (inner_rows, inner_cols);
         if self.config.help {
             // Scrolls when it still does not fit; says so only then.
             let lines = agenttij_core::help::lines(cols);
@@ -765,7 +779,7 @@ impl ZellijPlugin for Sidebar {
             return;
         }
         if self.config.peek.is_some() {
-            match self.mirror(rows, cols) {
+            match mirrored {
                 true => render::line_at("any key closes", rows.saturating_sub(1), cols),
                 false => render::draw_peek(&self.peeked, rows, cols),
             }
@@ -1367,6 +1381,11 @@ impl Sidebar {
         // both arrive here as the capital.
         let shift = key.key_modifiers.len() == 1 && key.key_modifiers.contains(&KeyModifier::Shift);
         if !key.key_modifiers.is_empty() && !shift {
+            // A popup takes every key, bindings included, so one ignored here
+            // would do nothing at all: it closes the popup instead.
+            if self.config.popup {
+                close_self();
+            }
             return false;
         }
         let bare_key = match key.bare_key {
@@ -1442,17 +1461,11 @@ impl Sidebar {
             return self.type_into(field, typed, bare_key);
         }
 
-        // A peek is a still picture over your work, so the next key dismisses it
-        // whatever that key is — and then still does its job, so peeking never
-        // costs you a keystroke. q and Esc are the keys that only dismiss.
-        let had_peek = self.peek.is_some();
-        self.close_peek();
         // Any key at all disarms a pending delete, including the one that then
         // does something else entirely.
         let armed = self.pending.take();
 
         match bare_key {
-            BareKey::Char('q') | BareKey::Esc => had_peek,
             // Straight to a pane of the row on screen by the number its frame
             // shows. Digits are free: Zellij only binds them inside its own tab
             // mode, where the sidebar never has the keyboard.
@@ -1527,17 +1540,15 @@ impl Sidebar {
             }
             // Everywhere you could go, filtered by typing.
             BareKey::Char('/') => {
-                self.close_peek();
-                if let Some(url) = self.own_url.clone() {
-                    self.peek = actions::jump(&url, self.config.solo);
+                if let (Some(url), Some(frame)) = (self.own_url.clone(), self.popup_frame) {
+                    actions::jump(&url, self.config.solo, frame);
                 }
                 false
             }
             // Every key and what it does, for when you have forgotten.
             BareKey::Char('?') => {
-                self.close_peek();
-                if let Some(url) = self.own_url.clone() {
-                    self.peek = actions::help(&url);
+                if let (Some(url), Some(frame)) = (self.own_url.clone(), self.popup_frame) {
+                    actions::help(&url, frame);
                 }
                 false
             }
@@ -1664,8 +1675,8 @@ impl Sidebar {
             // A row somewhere else entirely: pick the directory first, and the
             // row is built there with everything the template asks for.
             BareKey::Char('G') => {
-                if let Some(url) = self.own_url.clone() {
-                    actions::pick_dir(&url);
+                if let (Some(url), Some(frame)) = (self.own_url.clone(), self.popup_frame) {
+                    actions::pick_dir(&url, frame);
                 }
                 false
             }
@@ -1747,10 +1758,12 @@ impl Sidebar {
                 true
             }
             BareKey::Char('p') => {
-                if let (Some(agent), Some(url)) =
-                    (self.selected_agent().cloned(), self.own_url.clone())
-                {
-                    self.peek = actions::preview(&agent, &url, &self.config);
+                if let (Some(agent), Some(url), Some(frame)) = (
+                    self.selected_agent().cloned(),
+                    self.own_url.clone(),
+                    self.popup_frame,
+                ) {
+                    actions::preview(&agent, &url, &self.config, frame);
                 }
                 false
             }
@@ -1787,10 +1800,13 @@ impl Sidebar {
             return false;
         }
         if self.mirrored != Some((rows, cols)) {
+            // Inside the frame a popup draws, which is where `render` drew
+            // everything else.
+            let inset = usize::from(self.config.popup);
             set_live_view(Some(LiveView {
                 target: PaneAddress::local(session, PaneId::Terminal(pane)),
-                x: 0,
-                y: 0,
+                x: inset,
+                y: inset,
                 cols,
                 rows: rows - 1,
                 resize_allowed: Some(false),
@@ -3943,12 +3959,6 @@ impl Sidebar {
             .collect();
         entries.extend(agenttij_core::jump::workspaces(&remembered));
         self.palette.refresh(entries);
-    }
-
-    fn close_peek(&mut self) {
-        if let Some(peek) = self.peek.take() {
-            close_pane_with_id(peek);
-        }
     }
 
     fn cursor(&self) -> usize {

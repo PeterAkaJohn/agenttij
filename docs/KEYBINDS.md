@@ -40,8 +40,7 @@ working while the sidebar has focus.
 | `!` | only what needs you |
 | `/` | jump: everywhere you could go, filtered by typing |
 | `p` | peek at a group's agent without leaving this session |
-| `q`, `Esc` | dismiss a peek |
-| `?` | this list, in a floating pane |
+| `?` | this list, over the screen |
 
 ### Projects
 
@@ -318,15 +317,14 @@ access to a pane.
 
 ### Peeking
 
-`p` opens a floating pane mirroring the agent's pane once a second. It reaches
-panes anywhere — another session, a background tab, a session nobody is attached
-to — and does not disturb the target.
+`p` opens the agent's pane over the screen, live: Zellij draws it inside the peek.
+It reaches panes anywhere - another session, a background tab, a session nobody is attached to - and does not disturb the target.
 
-The peek is another instance of this plugin, because a floating pane is only on
-screen while it holds focus: whatever holds it has to take a key and close
-itself, which a plugin pane can do on its own.
-Any key dismisses a peek and then still does its own job; `q` and `Esc` are the
-two that only dismiss.
+The peek is another instance of this plugin, opened as a popup, which takes every key: any key closes it, Zellij's own bindings included.
+A popup rather than a floating pane, because Zellij saves floating panes with the session, and a peek open when it was saved came back after a restart.
+The list `?` opens, the palette `/` opens and the picker `G` opens are popups for the same reason.
+The bindings that open them from any pane (`Alt ?`, `Alt t`, `Alt G`) still open floating panes, because a binding cannot open a popup.
+From a sidebar on the right a popup sits against the right edge of the screen: Zellij never places one left of the pane that asked for it.
 
 `r` names the project the cursor is on: type, `Enter` keeps it, `Esc` drops it,
 and while you are typing the keyboard belongs to the name — a `d` in a project

@@ -3,6 +3,7 @@
 //! This is the only place that knows both vocabularies, which is what keeps
 //! the decision-making in `core` testable without a WASM host.
 
+use agenttij_core::overlay::Area;
 use agenttij_core::PaneSnapshot;
 use zellij_tile::prelude::*;
 
@@ -193,4 +194,38 @@ pub fn own_url(sessions: &[SessionInfo], plugin_id: u32) -> Option<String> {
         .find(|pane| pane.is_plugin && pane.id == plugin_id)?
         .plugin_url
         .clone()
+}
+
+/// What a popup is placed against: the screen our tab is drawn on, and where our
+/// own content starts on it. The screen is the extent of the tab's selectable
+/// tiled panes, which is Zellij's viewport: it leaves the tab and status bars
+/// out of it too.
+pub fn popup_frame(sessions: &[SessionInfo], plugin_id: u32) -> Option<(Area, (usize, usize))> {
+    let tab = own_tab(sessions, plugin_id)?;
+    let panes = sessions
+        .iter()
+        .find(|session| session.is_current_session)?
+        .panes
+        .panes
+        .get(&tab)?;
+    let own = panes
+        .iter()
+        .find(|pane| pane.is_plugin && pane.id == plugin_id)?;
+    let tiled = panes
+        .iter()
+        .filter(|pane| pane.is_selectable && !pane.is_floating && !pane.is_suppressed);
+    let (mut left, mut top, mut right, mut bottom) = (usize::MAX, usize::MAX, 0, 0);
+    for pane in tiled {
+        left = left.min(pane.pane_x);
+        top = top.min(pane.pane_y);
+        right = right.max(pane.pane_x + pane.pane_columns);
+        bottom = bottom.max(pane.pane_y + pane.pane_rows);
+    }
+    let screen = Area {
+        x: left,
+        y: top,
+        cols: right.checked_sub(left)?,
+        rows: bottom.checked_sub(top)?,
+    };
+    Some((screen, (own.pane_content_x, own.pane_content_y)))
 }

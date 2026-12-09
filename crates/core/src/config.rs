@@ -78,6 +78,9 @@ pub struct Config {
     /// generated its name. `session_name "folder"` in a layout; nothing else is
     /// understood, because nothing else needs to be.
     pub folder_name: bool,
+    /// Set on an overlay the sidebar opened as a popup, which Zellij draws with
+    /// no frame: it draws its own, titled, around what it shows.
+    pub popup: bool,
 }
 
 impl Default for Config {
@@ -102,6 +105,7 @@ impl Default for Config {
             position: true,
             solo: false,
             folder_name: false,
+            popup: false,
         }
     }
 }
@@ -135,6 +139,7 @@ impl Config {
         // takes the same plumbing: one floating instance, typing, ranking.
         let jump = configuration.get("jump").map(|raw| raw.trim()) == Some("true") || dirs;
         let bar = configuration.get("bar").map(|raw| raw.trim()) == Some("true");
+        let popup = configuration.get("popup").map(|raw| raw.trim()) == Some("true");
         // A controller is a sidebar with no screen, and solo is what it is for:
         // one pane of a row visible, the rest parked.
         let remote = configuration.get("remote").map(|raw| raw.trim()) == Some("true");
@@ -225,6 +230,7 @@ impl Config {
             position,
             solo,
             folder_name,
+            popup,
         }
     }
 }

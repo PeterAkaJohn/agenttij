@@ -171,7 +171,7 @@ Headers only appear once there is more than one project to tell apart.
 
 ### Check on an agent without going there
 
-- `p` peeks: a floating, live view of an agent's pane wherever it is, in another session, a background tab, or a session nobody is attached to.
+- `p` peeks: a live view of an agent's pane over the screen, wherever it is: in another session, a background tab, or a session nobody is attached to.
   Any key closes it.
 - `/` in the sidebar, or `Alt t` from anywhere, opens the jump palette: every agent, pane, session and resurrectable session on the machine.
   Three letters and `Enter` take you there.

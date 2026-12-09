@@ -9,7 +9,8 @@ expect 'drawn.floating=?*this list' 'drawn.floating=*Ctrl o f*' 'drawn.floating=
 keys q
 wait floating=
 
+# From the sidebar it is a popup, framed by itself.
 keys '\033s' ?
-wait floating=keys
+wait 'drawn.screen=*┌ keys *' 'drawn.screen=*│?*this list*'
 keys x
-wait floating=
+wait 'drawn.screen!=*┌ keys *' floating=

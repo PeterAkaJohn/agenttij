@@ -1,4 +1,5 @@
-# The floating instances: palette, peek and the keybind list.
+# The instances over the screen: palette, peek and the keybind list. A binding
+# opens them floating, the sidebar as popups.
 start layouts/agenttij-workspace.kdl --group ';;'
 
 # The palette leaves the pane's title alone (6089c21).
@@ -8,20 +9,38 @@ expect title.slot=*1/3
 keys '\033'
 wait floating=
 
-# A peek or the list hidden with the floating layer closes itself (4f7d81e).
+# The list hidden with the floating layer closes itself (4f7d81e).
+keys '\033?'
+wait floating=keys layer=shown
+keys '\033f'
+wait floating=
+
+# A popup takes every key, so a binding closes it too rather than doing nothing.
 keys '\033s' p
-wait floating=peek* layer=shown
+wait 'drawn.screen=*┌ peek agenttij *' layer=hidden
 keys '\033f'
-wait floating=
-keys '\033s' ?
-wait floating=keys
+wait 'drawn.screen!=*peek agenttij*' layer=hidden
+keys ?
+wait 'drawn.screen=*┌ keys *'
 keys '\033f'
-wait floating=
+wait 'drawn.screen!=*┌ keys *' floating=
+
+# The palette and the picker the sidebar opens are popups too, typed into.
+keys '\033s' /
+wait 'drawn.screen=*┌ jump *'
+keys zzzz
+wait 'drawn.screen=*› zzzz*'
+keys '\033'
+wait 'drawn.screen!=*┌ jump *' floating=
+keys G
+wait 'drawn.screen=*┌ open in *'
+keys '\033'
+wait 'drawn.screen!=*┌ open in *' floating=
 
 # A reloaded sidebar still knows its own url, so it can open a peek (515c37b).
 reload
 wait title.sidebar=agents
 keys '\033s' p
-wait floating=peek*
+wait 'drawn.screen=*┌ peek agenttij *'
 keys q
-wait floating=
+wait 'drawn.screen!=*peek agenttij*'
