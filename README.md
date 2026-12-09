@@ -403,6 +403,7 @@ In the sidebar:
 | `Enter` | show that group; switches session if it is elsewhere |
 | `Tab` | open a group to list its panes, or fold a project |
 | `[` `]` | previous / next project |
+| `z` | fold the sidebar to its status rail, or unfold it |
 | `J` `K` | move a project, or a group within its project |
 | `r` | name a project; the same name joins two |
 | `S` | rename this session |
@@ -444,7 +445,7 @@ From any pane, installed into your Zellij config:
 | `Alt w` | new group in a git worktree |
 | `Alt m` | add a pane to the group on screen |
 | `Alt t` | jump; type `restore` for a workspace |
-| `Alt ]` `Alt [` | fold the sidebar to a one-column status rail, and back |
+| `Alt ]` `Alt [` | fold the sidebar to a one-column status rail, and back (`z` in the sidebar) |
 
 [docs/KEYBINDS.md](docs/KEYBINDS.md) has every key in full, how to change them, and how to do the same without keybindings.
 

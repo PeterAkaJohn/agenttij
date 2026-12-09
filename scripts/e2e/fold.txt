@@ -1,0 +1,18 @@
+# `z` folds the sidebar to its rail and back, one press each, from any layout:
+# Zellij 0.46 applies a swap layout by name. `Alt ]` cycles instead, and a
+# session that has never had a pane added still sits on its starting layout,
+# where the first `Alt ]` lands on `sidebar` and changes nothing.
+start layouts/agenttij-workspace.kdl
+expect width.sidebar=32
+keys '\033s' z
+wait width.sidebar=5
+keys z
+wait width.sidebar=32
+# And a rail stays a rail when a pane opens.
+keys z
+wait width.sidebar=5
+keys n
+wait terminals=2
+expect width.sidebar=5
+keys '\033s' z
+wait width.sidebar=32

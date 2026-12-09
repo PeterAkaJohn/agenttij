@@ -16,6 +16,7 @@ working while the sidebar has focus.
 | `Enter` | show the selected group, or the pane under it |
 | `Tab` | open a group: its panes underneath it, `├` and `└` — or fold a project |
 | `[`, `]` | previous / next project |
+| `z` | fold the sidebar to its status rail, or unfold it |
 | `J`, `K` | move this project, or this group inside its project |
 | `r` | name a project — two with the same name are one |
 | `S` | rename this session, prefilled with its name |
@@ -440,6 +441,8 @@ the same side at the same percentage width. A plugin can only resize itself in
 coarse asynchronous steps, so the width drifts; and hiding the pane is worse,
 since a suppressed pane comes back wherever Zellij decides to put it.
 
+`z` in the sidebar does it in one press either way: it asks Zellij for the `rail` or `sidebar` swap layout by name, which 0.46 can do, so it never lands on the wrong one.
+`Alt ]` and `Alt [` stay Zellij's own keys, because they cycle the swap layouts of every layout you use, not only these.
 Unfold with `Alt [` (`PreviousSwapLayout`), not a second `Alt ]`.
 Zellij keeps your starting layout in the cycle as well, and with two panes on screen it always fits: going forward past the rail wraps round to it, and the next `Alt ]` lands on `sidebar` - the same arrangement under another name - so the fold after that takes two presses.
 With `Alt ]` to fold and `Alt [` to unfold, every press does one thing, and a rail stays a rail when you open panes (measured).
@@ -486,7 +489,8 @@ zellij plugin --floating -- "file:$HOME/.config/zellij/plugins/agenttij.wasm"
 Fold to the rail and back:
 
 ```sh
-zellij action next-swap-layout
+zellij action apply-tiled-swap-layout rail
+zellij action apply-tiled-swap-layout sidebar
 ```
 
 Cycle a group's panes, or flip groups. `--name` is the action; `-c` must match the

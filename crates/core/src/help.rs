@@ -4,11 +4,12 @@
 //! this, and a test checks it against nothing being forgotten.
 
 /// A key and what it does, in the order they are worth learning.
-pub const SIDEBAR_KEYS: [(&str, &str); 28] = [
+pub const SIDEBAR_KEYS: [(&str, &str); 29] = [
     ("j / k", "move"),
     ("Enter", "show this group"),
     ("Tab", "open a group, or fold a project"),
     ("[ ]", "previous / next project"),
+    ("z", "fold the sidebar to a rail, or unfold it"),
     ("J K", "move this project or group"),
     ("r", "name a project - same name joins them"),
     ("S", "rename this session"),

@@ -128,6 +128,19 @@ pub fn folded(sessions: &[SessionInfo], plugin_id: u32) -> Option<String> {
     )
 }
 
+/// The swap layout our tab is on, by name - `rail` when the sidebar is folded.
+pub fn swap_layout(sessions: &[SessionInfo], plugin_id: u32) -> Option<String> {
+    let tab = own_tab(sessions, plugin_id)?;
+    sessions
+        .iter()
+        .find(|session| session.is_current_session)?
+        .tabs
+        .iter()
+        .find(|info| info.position == tab)?
+        .active_swap_layout_name
+        .clone()
+}
+
 /// The tab our own pane sits in.
 ///
 /// Taken from the manifest we are handed rather than `get_focused_pane_info`,

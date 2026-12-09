@@ -338,6 +338,8 @@ pub struct Sidebar {
     /// Whether the layout was asked back after our pane was folded into a
     /// one-line stack, so it is asked once per fold rather than on every update.
     unfolding: bool,
+    /// The swap layout our tab is on, which says whether `z` folds or unfolds.
+    swap_layout: Option<String>,
     /// How far the keybind list is scrolled.
     help_offset: usize,
     /// How many are watching this session on the web, while it is shared.
@@ -474,6 +476,7 @@ impl ZellijPlugin for Sidebar {
                 self.watched = watched;
                 self.floating = snapshot::floating(&sessions, self.plugin_id);
                 self.unfold(&sessions);
+                self.swap_layout = snapshot::swap_layout(&sessions, self.plugin_id);
                 let shared = snapshot::shared(&sessions);
                 let sharing_moved = shared != self.shared;
                 self.shared = shared;
@@ -1579,6 +1582,14 @@ impl Sidebar {
             // rather than a scroll.
             BareKey::Char(']') => self.jump_project(1),
             BareKey::Char('[') => self.jump_project(-1),
+            // Fold to the rail or back, by the swap layout's name: one press
+            // either way, where Zellij's `Alt ]` cycles and its first press on a
+            // session's starting layout lands on `sidebar`, changing nothing.
+            BareKey::Char('z') if !self.floating && !self.config.bar => {
+                let rail = self.swap_layout.as_deref() == Some("rail");
+                apply_tiled_swap_layout(if rail { "sidebar" } else { "rail" });
+                false
+            }
             // Cycle to the next pane in the row on screen. The same thing is a
             // keybind away when the agent itself has focus, which is the point.
             BareKey::Char('v') => {
