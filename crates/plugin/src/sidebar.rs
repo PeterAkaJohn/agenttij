@@ -3609,8 +3609,14 @@ impl Sidebar {
     /// The shared half of cycling, flipping and jumping to a number: work out
     /// which member of the row on screen to show, then show it.
     fn walk(&mut self, pick: impl Fn(&Groups, u32) -> Option<u32>) {
-        let Some(visible) = self.slot() else { return };
-        let Some(target) = pick(&self.groups, visible)
+        // A key that does nothing leaves nothing on screen to say why, so it is
+        // said in Zellij's log, which the harness keeps from a failed session.
+        let Some(visible) = self.slot() else {
+            eprintln!("walk: no pane on screen to walk from");
+            return;
+        };
+        let picked = pick(&self.groups, visible);
+        let Some(target) = picked
             .filter(|target| *target != visible)
             // A member the pane list has never had is a pane that was asked for
             // and never made. Showing it does nothing while parking what is on
@@ -3618,6 +3624,11 @@ impl Sidebar {
             // one is a no-op until reconcile gives up on it.
             .filter(|target| self.is_live(*target))
         else {
+            eprintln!(
+                "walk: stayed on {visible}: picked {picked:?}, showing {:?}, row {:?}",
+                self.showing,
+                self.groups.group_of(visible).map(|group| &group.members)
+            );
             return;
         };
 

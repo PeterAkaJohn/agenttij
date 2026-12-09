@@ -384,6 +384,7 @@ def start(a):
             print(f"    {line}")
         stop_session(a.session, keep=True)
         raise Failed(f"{a.session}: the sidebar never came up")
+    record_events(a.session)
     print(f"{a.session} up, raw client output in {d / 'client.out'}")
     show(snapshot(a.session))
 
@@ -404,6 +405,22 @@ def launch(session, size, arguments):
     )
     os.close(reader)
     return client.pid
+
+
+STAMP = "import sys, time\nfor line in sys.stdin: print(f'{time.time():.3f} {line}', end='', flush=True)"
+
+
+def record_events(session):
+    """Zellij's own account of the session (`zellij events`), stamped and kept in
+    events.log beside the keys sent, so a session that failed shows what a key
+    did - or that it did nothing, which no check can tell from a slow answer."""
+    m = meta(session)
+    with open(home(session) / "events.log", "ab") as log:
+        m["events"] = subprocess.Popen(
+            ["sh", "-c", 'exec zellij -s "$1" events | "$2" -u -c "$3"', "sh", session, sys.executable, STAMP],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env(session),
+            start_new_session=True).pid
+    (home(session) / "meta.json").write_text(json.dumps(m))
 
 
 def restart(a):
@@ -431,6 +448,7 @@ def restart(a):
     if not settle(a.session, ["where.sidebar=tiled", "title.sidebar!=*.wasm*"], 20, quiet=True):
         show(snapshot(a.session))
         raise Failed(f"{a.session}: the sidebar never came back")
+    record_events(a.session)
     show(snapshot(a.session))
 
 
@@ -545,11 +563,12 @@ def send(session, chunks, gap=0.2):
         fd = os.open(home(session) / "keys", os.O_WRONLY | os.O_NONBLOCK)
     except OSError:
         raise Failed(f"{session}: no client is reading keys")
-    with os.fdopen(fd, "wb", buffering=0) as stream:
+    with os.fdopen(fd, "wb", buffering=0) as stream, open(home(session) / "events.log", "a") as log:
         for i, chunk in enumerate(chunks):
             if i:
                 time.sleep(gap)
             stream.write(unescape(chunk))
+            log.write(f"{time.time():.3f} keys {chunk}\n")
 
 
 def settle(session, checks, timeout, quiet=False):
@@ -613,15 +632,16 @@ def stop_session(session, keep=False):
     status, said = verdict(session)  # first: killing a session logs errors of its own
     print(said)
     try:
-        client = meta(session)["client"]
+        m = meta(session)
     except Failed:
-        client = None
+        m = {}
     subprocess.run(["zellij", "kill-session", session], env=env(session), capture_output=True)
     for left in STATE.glob(f"{glob_escape(session)}.*"):
         left.unlink(missing_ok=True)
-    if client:
+    for group in (m.get("client"), m.get("events")):
         try:
-            os.killpg(client, signal.SIGTERM)
+            if group:
+                os.killpg(group, signal.SIGTERM)
         except ProcessLookupError:
             pass
     time.sleep(0.5)

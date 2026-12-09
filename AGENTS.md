@@ -102,6 +102,7 @@ Anything a key does gets a scenario; `harness.py --help` lists the commands and 
   So it never shows in `zellij ls`, writes nothing into your caches, and cannot address one of your sessions.
   The shared config and cache it replaced left a workspace snapshot per test session in `~/.cache/agenttij/sessions`, which a palette would have offered to restore after the next boot.
   Then `keys`, `state`, `expect` or `wait` on checks like `focus=slot` and `title.slot=*1/3`, and `stop`, which reads the session's own log for a verdict.
+  A session that fails is kept, and CI uploads it: `events.log` holds `zellij events` stamped beside every key sent, and Zellij's log holds the plugin's `walk:` lines, which say why a key that moves within a row did nothing.
   Step by step from a shell, or as a scenario file.
 - **A test passes only if it failed first.** Run a new scenario against the build before the fix (`AGENTTIJ_WASM` points the harness at another wasm) and watch it fail.
   The scenarios in `scripts/e2e/` were checked that way against `b09de72`.
