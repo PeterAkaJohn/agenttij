@@ -1,0 +1,15 @@
+# A program that reports its own status to Zellij (OSC 7501, which Claude Code,
+# Codex and others send by themselves since Zellij 0.46) shows it here with no
+# hook and no state file: the status arrives on the pane, with the pane list.
+start layouts/agenttij-workspace.kdl --group ';;'
+keys '\033l'
+wait focus=terminal_0
+keys 'printf "\\033]7501;state=blocked:kind=question\\007"; sleep 600\r'
+wait 'drawn.sidebar=›⚠ agenttij*'
+# Zellij draws that status at the end of the pane's frame itself, so the title
+# leaves its own out: `⚠ agenttij 1/3 ⚠` said it twice.
+wait 'title.slot=· agenttij 1/3'
+# Stopped, and the turn reported finished: on screen, so read.
+keys '\x03'
+keys 'printf "\\033]7501;state=done\\007"; sleep 600\r'
+wait 'drawn.sidebar=›✓ agenttij*'

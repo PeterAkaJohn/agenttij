@@ -40,6 +40,24 @@ impl Status {
         }
     }
 
+    /// What a program said of itself, through Zellij: the states of its
+    /// records (OSC 7501), several when it reports subtasks. The most urgent
+    /// wins, which is the sidebar's order. A program that failed has finished
+    /// its turn as far as anyone waiting on it is concerned, so `error` reads
+    /// as done.
+    pub fn from_program(states: &[&str]) -> Option<Self> {
+        states
+            .iter()
+            .filter_map(|state| match *state {
+                "blocked" => Some(Self::NeedsInput),
+                "working" => Some(Self::Running),
+                "done" | "error" => Some(Self::Done),
+                "idle" => Some(Self::Idle),
+                _ => None,
+            })
+            .min()
+    }
+
     /// The word the hook writes, which is also what [`Status::parse`] reads.
     pub fn word(self) -> &'static str {
         match self {
@@ -456,5 +474,18 @@ mod tests {
         sort_for_display(&mut agents, "sess");
         let labels: Vec<&str> = agents.iter().map(Agent::label).collect();
         assert_eq!(labels, vec!["local", "remote"]);
+    }
+    #[test]
+    fn a_program_report_reads_as_the_most_urgent_of_its_records() {
+        assert_eq!(Status::from_program(&["working"]), Some(Status::Running));
+        assert_eq!(Status::from_program(&["blocked"]), Some(Status::NeedsInput));
+        assert_eq!(Status::from_program(&["error"]), Some(Status::Done));
+        assert_eq!(
+            Status::from_program(&["idle", "working", "blocked"]),
+            Some(Status::NeedsInput),
+            "a subtask waiting on you is the agent waiting on you"
+        );
+        assert_eq!(Status::from_program(&["clear", "?"]), None);
+        assert_eq!(Status::from_program(&[]), None);
     }
 }

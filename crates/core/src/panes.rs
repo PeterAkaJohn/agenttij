@@ -27,6 +27,10 @@ pub struct PaneSnapshot {
     /// like any other pane, but they are not the workspace slot: that is the
     /// tiled pane the solo swap replaces.
     pub floating: bool,
+    /// What the program in it reported about itself through Zellij, and when
+    /// (unix seconds). Bound to the pane rather than to a file named after the
+    /// session, so it survives a rename and needs no hook.
+    pub program: Option<(Status, u64)>,
 }
 
 /// The panes alive now, plus the ones the last list had and this one does not.
@@ -51,6 +55,21 @@ pub fn still_alive(now: &[PaneSnapshot], before: &[PaneSnapshot]) -> Vec<PaneSna
             .cloned(),
     );
     alive
+}
+
+/// Whether the panes themselves changed between two lists, leaving aside what
+/// their programs reported.
+pub fn moved(now: &[PaneSnapshot], before: &[PaneSnapshot]) -> bool {
+    let unheard = |panes: &[PaneSnapshot]| -> Vec<PaneSnapshot> {
+        panes
+            .iter()
+            .map(|pane| PaneSnapshot {
+                program: None,
+                ..pane.clone()
+            })
+            .collect()
+    };
+    unheard(now) != unheard(before)
 }
 
 /// The terminal pane currently on screen in a tab — the slot a solo swap
@@ -154,7 +173,8 @@ pub fn discover(
     panes
         .iter()
         .filter(|pane| {
-            looks_like_an_agent(&pane.title, names)
+            pane.program.is_some()
+                || looks_like_an_agent(&pane.title, names)
                 || running.contains(&(pane.session.clone(), pane.pane))
         })
         .filter(|pane| {
@@ -162,15 +182,35 @@ pub fn discover(
                 .iter()
                 .any(|agent| agent.key() == (pane.session.as_str(), pane.pane))
         })
-        .map(|pane| Agent {
-            session: pane.session.clone(),
-            pane: pane.pane,
-            status: Status::Unknown,
-            title: short_title(&pane.title),
-            panes: 1,
-            ..Agent::default()
+        .map(|pane| {
+            let (status, reported_at) = pane.program.unwrap_or((Status::Unknown, 0));
+            Agent {
+                session: pane.session.clone(),
+                pane: pane.pane,
+                status,
+                reported_at,
+                title: short_title(&pane.title),
+                panes: 1,
+                ..Agent::default()
+            }
         })
         .collect()
+}
+
+/// Takes what a program reported through Zellij over what its hook wrote: the
+/// report is on the pane itself and arrives with the pane list, so it is never
+/// behind the file. The file still says which project and what changed.
+pub fn heard_from_programs(agents: &mut [Agent], panes: &[PaneSnapshot]) {
+    for agent in agents.iter_mut().filter(|agent| agent.host.is_empty()) {
+        let program = panes
+            .iter()
+            .find(|pane| pane.session == agent.session && pane.pane == agent.pane)
+            .and_then(|pane| pane.program);
+        if let Some((status, at)) = program {
+            agent.status = status;
+            agent.reported_at = at;
+        }
+    }
 }
 
 /// Marks the sidebar's own peek panes. They are panes in the session like any
@@ -314,6 +354,7 @@ mod tests {
             title: title.into(),
             suppressed: false,
             floating: false,
+            program: None,
         }
     }
 
@@ -478,6 +519,79 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].key(), ("main", 4));
         assert_eq!(found[0].status, Status::Unknown);
+    }
+
+    #[test]
+    fn a_program_that_reports_itself_is_an_agent_whatever_it_is_called() {
+        let panes = vec![PaneSnapshot {
+            program: Some((Status::NeedsInput, 1_700_000_000)),
+            ..pane("main", 0, 6, "pi")
+        }];
+        let found = discover(&panes, &[], &names(), &BTreeSet::new());
+
+        assert_eq!(
+            found.len(),
+            1,
+            "no name in the list, and it said what it was"
+        );
+        assert_eq!(found[0].status, Status::NeedsInput);
+        assert_eq!(found[0].reported_at, 1_700_000_000);
+    }
+
+    #[test]
+    fn a_report_is_not_a_pane_moving() {
+        let before = vec![pane("main", 0, 3, "claude")];
+        let heard = vec![PaneSnapshot {
+            program: Some((Status::Running, 1)),
+            ..pane("main", 0, 3, "claude")
+        }];
+        assert!(!moved(&heard, &before));
+        assert!(moved(&[], &before));
+    }
+
+    #[test]
+    fn what_a_program_reports_beats_what_its_hook_wrote() {
+        let panes = vec![
+            PaneSnapshot {
+                program: Some((Status::Done, 1_700_000_100)),
+                ..pane("main", 0, 3, "claude")
+            },
+            pane("main", 0, 4, "claude"),
+        ];
+        let mut agents = vec![
+            Agent {
+                status: Status::Running,
+                root: "/work/api".into(),
+                ..agent("main", 3)
+            },
+            Agent {
+                status: Status::Running,
+                ..agent("main", 4)
+            },
+            Agent {
+                status: Status::Running,
+                host: "box".into(),
+                ..agent("main", 3)
+            },
+        ];
+        heard_from_programs(&mut agents, &panes);
+
+        assert_eq!(agents[0].status, Status::Done);
+        assert_eq!(agents[0].reported_at, 1_700_000_100);
+        assert_eq!(
+            agents[0].root, "/work/api",
+            "the file still says where it works"
+        );
+        assert_eq!(
+            agents[1].status,
+            Status::Running,
+            "no report, the hook's word"
+        );
+        assert_eq!(
+            agents[2].status,
+            Status::Running,
+            "a pane on another machine is not one of these panes"
+        );
     }
 
     #[test]

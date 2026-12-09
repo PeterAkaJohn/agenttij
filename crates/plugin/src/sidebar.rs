@@ -460,7 +460,11 @@ impl ZellijPlugin for Sidebar {
                     self.sessions_in = 0;
                 }
                 let panes = snapshot::panes(&sessions);
-                let moved = panes != self.panes;
+                // A program reporting a new status is news, but no pane moved:
+                // what counts updates for a pane to appear or come back must not
+                // spend one on it.
+                let moved = panes::moved(&panes, &self.panes);
+                let heard = panes != self.panes;
                 // Before the early return below: attaching moves no pane.
                 let watched = snapshot::watched(&sessions, self.plugin_id);
                 // Someone looking marks the group on screen read, on a rebuild.
@@ -483,6 +487,8 @@ impl ZellijPlugin for Sidebar {
                     if let Some(name) = snapshot::current_session(&sessions) {
                         self.current_session = name;
                     }
+                } else if heard {
+                    self.panes = panes;
                 }
 
                 // Only here: reconciling against a stale pane list would drop a
@@ -512,7 +518,7 @@ impl ZellijPlugin for Sidebar {
                 // its row for ever once the session went quiet, and cycling onto
                 // it parked what was on screen and showed nothing.
                 let regrouped = self.groups.reconcile(&here);
-                if !moved && !regrouped && !sharing_moved && self.tab.is_some() && self.named {
+                if !heard && !regrouped && !sharing_moved && self.tab.is_some() && self.named {
                     return false;
                 }
                 // A list that agrees with us has caught up and can be trusted
@@ -1151,13 +1157,22 @@ impl Sidebar {
         // are trying to read.
         let alive = panes::still_alive(&self.panes, &self.previous_panes);
         let mut agents = panes::reconcile(reported, &alive, &self.live_sessions);
+        panes::heard_from_programs(&mut agents, &self.panes);
         let running = self.running_agents();
         let mut discovered = panes::discover(&self.panes, &agents, &self.config.agents, &running);
-        // What their screens said, for the ones in this session.
+        // What their screens said, for the ones in this session that do not
+        // say for themselves.
+        let reporting: BTreeSet<u32> = self
+            .panes
+            .iter()
+            .filter(|pane| pane.session == self.current_session && pane.program.is_some())
+            .map(|pane| pane.pane)
+            .collect();
         self.unhooked = discovered
             .iter()
             .filter(|agent| agent.session == self.current_session)
             .map(|agent| agent.pane)
+            .filter(|pane| !reporting.contains(pane))
             .collect();
         let unhooked = &self.unhooked;
         self.readings.retain(|pane, _| unhooked.contains(pane));
@@ -2924,7 +2939,15 @@ impl Sidebar {
         if label.is_empty() {
             return;
         }
-        let status = row.status;
+        // Except where the pane on screen reports its own status to Zellij,
+        // which then draws it at the end of the frame: `◐ api 1/3 ◐`, twice.
+        let reports = self.panes.iter().any(|pane| {
+            pane.session == self.current_session && pane.pane == visible && pane.program.is_some()
+        });
+        let status = match reports {
+            true => Status::Pane,
+            false => row.status,
+        };
 
         let name = format::pane_title(&label, status, index, members.len(), row.changes);
         if self.positions.get(&visible) == Some(&name) {

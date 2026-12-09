@@ -25,6 +25,7 @@ pub fn panes(sessions: &[SessionInfo]) -> Vec<PaneSnapshot> {
                         title: pane.title.clone(),
                         suppressed: pane.is_suppressed,
                         floating: pane.is_floating,
+                        program: program(pane),
                     })
             })
         })
@@ -37,6 +38,22 @@ pub fn panes(sessions: &[SessionInfo]) -> Vec<PaneSnapshot> {
         (&left.session, left.tab, left.pane).cmp(&(&right.session, right.tab, right.pane))
     });
     panes
+}
+
+/// What the program in a pane reported about itself (OSC 7501), and when.
+fn program(pane: &PaneInfo) -> Option<(agenttij_core::agent::Status, u64)> {
+    let states: Vec<&str> = pane
+        .program_status
+        .iter()
+        .filter_map(|record| record.state.map(|state| state.as_str()))
+        .collect();
+    let at = pane
+        .program_status
+        .iter()
+        .map(|record| record.updated_ms / 1000)
+        .max()
+        .unwrap_or_default();
+    agenttij_core::agent::Status::from_program(&states).map(|status| (status, at))
 }
 
 /// Whether anyone is looking at our tab: a client attached to this session, with
