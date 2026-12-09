@@ -38,7 +38,7 @@ A project is every group working on one codebase.
 
 You need:
 
-- Zellij 0.45 or newer.
+- Zellij 0.46 or newer.
 - Rust, with the `wasm32-wasip1` target.
 - `python3`, which the installer's helpers run on.
 

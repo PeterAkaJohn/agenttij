@@ -37,7 +37,7 @@ up)
 FROM alpine:3.20
 RUN apk add --no-cache openssh-server ca-certificates zsh && ssh-keygen -A
 # A real zellij, so Enter on one of its rows attaches to something.
-ARG ZELLIJ=v0.45.1
+ARG ZELLIJ=v0.46.1
 RUN wget -qO- "https://github.com/zellij-org/zellij/releases/download/$ZELLIJ/zellij-x86_64-unknown-linux-musl.tar.gz" \
     | tar xz -C /usr/local/bin && chmod +x /usr/local/bin/zellij
 # Unlocked, or sshd refuses the key: adduser leaves the account with a locked
@@ -50,7 +50,7 @@ RUN adduser -D -s /bin/zsh dev && passwd -u dev && touch /home/dev/.zshrc
 RUN mkdir -p /home/dev/.ssh /tmp/agenttij /home/dev/.config/zellij /srv/api /srv/web
 # Without a config, zellij greets the session with its first-run wizard, which
 # is the first thing you would see on attaching.
-RUN printf 'show_startup_tips false\nshow_release_notes false\n' \
+RUN printf 'show_startup_tips false\nshow_release_notes false\nshow_setup_screen false\n' \
     >/home/dev/.config/zellij/config.kdl
 COPY key.pub /home/dev/.ssh/authorized_keys
 COPY box.kdl /home/dev/box.kdl

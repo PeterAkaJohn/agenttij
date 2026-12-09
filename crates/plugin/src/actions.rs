@@ -242,6 +242,7 @@ fn spawn(command: &str, cwd: &Path) -> Option<u32> {
                 path: PathBuf::from(program),
                 args: words.map(str::to_owned).collect(),
                 cwd: Some(cwd.to_path_buf()),
+                ..Default::default()
             },
             BTreeMap::new(),
         ),
@@ -290,6 +291,7 @@ pub fn open_background(run: Option<&str>, cwd: &str) -> Option<u32> {
         path: PathBuf::from("sh"),
         args: vec!["-c".to_owned(), script],
         cwd: Some(PathBuf::from(cwd)),
+        ..Default::default()
     };
     let Some(PaneId::Terminal(pane)) = open_command_pane_background(command, BTreeMap::new())
     else {
@@ -375,6 +377,7 @@ pub fn attach(host: &str, session: &str, slot: Option<u32>, solo: bool) -> Optio
         cwd: slot
             .and_then(|slot| get_pane_cwd(PaneId::Terminal(slot)).ok())
             .or_else(|| Some(own_cwd())),
+        ..Default::default()
     };
 
     let opened = open_command_pane(run, BTreeMap::new())?;
