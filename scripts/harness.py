@@ -238,8 +238,11 @@ def action_pipe(session, name, payload):
 
 def shell(a):
     """A script for setting a scene - a repository to work in, say - kept in the
-    session's directory so it goes when the session does."""
-    subprocess.run(["sh", "-c", a.script], cwd=home(a.session), check=True)
+    session's directory so it goes when the session does. In the session's own
+    environment: without it, a `zellij` in the script reached the sessions on
+    your machine rather than the sealed one - measured, a scenario's
+    `zellij attach -b` made a session beside the user's own."""
+    subprocess.run(["sh", "-c", a.script], cwd=home(a.session), env=env(a.session), check=True)
 
 
 def show(state):
