@@ -335,6 +335,9 @@ pub struct Sidebar {
     /// Whether our own pane floats - a sidebar summoned with `Alt a` - rather
     /// than sitting in the layout.
     floating: bool,
+    /// Whether the layout was asked back after our pane was folded into a
+    /// one-line stack, so it is asked once per fold rather than on every update.
+    unfolding: bool,
     /// How far the keybind list is scrolled.
     help_offset: usize,
     /// How many are watching this session on the web, while it is shared.
@@ -466,6 +469,7 @@ impl ZellijPlugin for Sidebar {
                 }
                 self.watched = watched;
                 self.floating = snapshot::floating(&sessions, self.plugin_id);
+                self.unfold(&sessions);
                 let shared = snapshot::shared(&sessions);
                 let sharing_moved = shared != self.shared;
                 self.shared = shared;
@@ -1789,6 +1793,27 @@ impl Sidebar {
             self.groups.show(target);
             actions::show_in_slot(target, None);
             self.took_slot(target);
+        }
+    }
+
+    /// Puts the layout back when our own pane was folded into a stack and left as
+    /// its title line. A resurrected 0.46 session did that whenever its layout
+    /// had kept the setup wizard Zellij floats over a new session: the sidebar
+    /// came back 160x1, above the slot. Asks for the tab's swap layout by name,
+    /// which restores the column - only while this tab is the one on screen,
+    /// because the action reaches whichever tab the client is looking at.
+    fn unfold(&mut self, sessions: &[SessionInfo]) {
+        let folded = match self.config.bar || !self.watched {
+            true => None,
+            false => snapshot::folded(sessions, self.plugin_id),
+        };
+        match folded {
+            Some(layout) if !self.unfolding && self.permissions == Permissions::Granted => {
+                apply_tiled_swap_layout(&layout);
+                self.unfolding = true;
+            }
+            Some(_) => {}
+            None => self.unfolding = false,
         }
     }
 

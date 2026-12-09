@@ -3,7 +3,10 @@
 # snapshot without being asked.
 # Zellij saves a session only once it differs from its layout - a command on
 # screen does - and on a timer, which is short here.
-start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1'
+# With Zellij's own setup screen, as anyone who never turned it off has: 0.46
+# saves its floating window with the layout, and a session brought back with it
+# folded the sidebar into a stack above the slot, one line tall.
+start layouts/agenttij-workspace.kdl --group 'sleep 600;;' --option 'serialization_interval 1' --option 'show_setup_screen true'
 sh 'mkdir web'
 keys '\033l'
 wait focus=terminal_0

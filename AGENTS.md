@@ -210,6 +210,10 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   keeps its status across a rename; without it, the group degrades to a discovered
   pane. Anything that renames a session goes through `Sidebar::rename_session`
   for that reason.
+- **A resurrected 0.46 session can fold the sidebar into a stack.** 0.46 floats a setup wizard over every new session until told not to (`show_setup_screen`), and saves it with the layout.
+  A session brought back with it came back with the sidebar and the slot in one stack, the sidebar its title line: measured, 160x1 above the slot, nothing of it readable.
+  Applying the `sidebar` swap layout by name puts the column back, so a sidebar that finds its own tiled pane one row tall asks for it (`Sidebar::unfold`), or for `rail` if the tab was on it.
+  `resume.txt` keeps the wizard on for that reason; every other scenario turns it off, because a floating pane nobody asked for fails every check on the floating layer.
 - **Zellij does not serialize a parked pane.** `get_layout_metadata`
   (`screen.rs`) walks tiled and floating panes and only touches the suppressed
   ones to swap a scrollback editor back in, so a pane hidden with

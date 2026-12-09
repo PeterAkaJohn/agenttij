@@ -351,11 +351,13 @@ def start(a):
     config = subprocess.run(["zellij", "setup", "--dump-config"], capture_output=True, text=True,
                             check=True).stdout
     config = re.sub(r"(?ms)^load_plugins \{.*?^\}", "load_plugins {\n}", config)
+    config += 'default_shell "sh"\nshow_startup_tips false\nshow_release_notes false\n'
     # 0.46 opens a floating "Welcome to Zellij" in every new session until it
     # is told not to, and a floating pane nobody asked for fails every check on
-    # the floating layer.
-    config += 'default_shell "sh"\nshow_startup_tips false\nshow_release_notes false\n'
-    config += "show_setup_screen false\n"
+    # the floating layer. A scenario can ask for it back: Zellij reads the first
+    # of two settings, so it is left out rather than overridden.
+    if not any(option.startswith("show_setup_screen") for option in a.option or []):
+        config += "show_setup_screen false\n"
     config += "".join(f"{option}\n" for option in a.option or [])
     (d / "config.kdl").write_text(config)
     helper("zellij-keybinds.py", "install", d / "config.kdl", url, *BINDS, next(iter(groups), ""))

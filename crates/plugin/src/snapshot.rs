@@ -83,6 +83,34 @@ pub fn floating(sessions: &[SessionInfo], plugin_id: u32) -> bool {
         .is_some_and(|pane| pane.is_floating)
 }
 
+/// The swap layout to ask for when our own tiled pane is down to one row - the
+/// title line of a stack - which no sidebar layout ever wants: the rail if the
+/// tab was on it, the full sidebar otherwise.
+pub fn folded(sessions: &[SessionInfo], plugin_id: u32) -> Option<String> {
+    let session = sessions.iter().find(|session| session.is_current_session)?;
+    let (tab, pane) = session.panes.panes.iter().find_map(|(tab, panes)| {
+        panes
+            .iter()
+            .find(|pane| pane.is_plugin && pane.id == plugin_id)
+            .map(|pane| (*tab, pane))
+    })?;
+    if pane.is_floating || pane.is_suppressed || pane.pane_rows > 1 {
+        return None;
+    }
+    let active = session
+        .tabs
+        .iter()
+        .find(|info| info.position == tab)
+        .and_then(|info| info.active_swap_layout_name.as_deref());
+    Some(
+        match active {
+            Some("rail") => "rail",
+            _ => "sidebar",
+        }
+        .to_owned(),
+    )
+}
+
 /// The tab our own pane sits in.
 ///
 /// Taken from the manifest we are handed rather than `get_focused_pane_info`,
