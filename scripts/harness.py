@@ -651,9 +651,14 @@ def stop_session(session, keep=False):
         m = meta(session)
     except Failed:
         m = {}
-    subprocess.run(["zellij", "kill-session", session], env=env(session), capture_output=True)
-    for left in STATE.glob(f"{glob_escape(session)}.*"):
-        left.unlink(missing_ok=True)
+    # Every session in this one's socket directory is the scenario's, a second
+    # one it made included: that one's server used to outlive the scenario.
+    others = subprocess.run(["zellij", "list-sessions", "--short", "--no-formatting"],
+                            env=env(session), capture_output=True, text=True).stdout.split()
+    subprocess.run(["zellij", "kill-all-sessions", "--yes"], env=env(session), capture_output=True)
+    for name in {session, *others}:
+        for left in STATE.glob(f"{glob_escape(name)}.*"):
+            left.unlink(missing_ok=True)
     for group in (m.get("client"), m.get("events")):
         try:
             if group:

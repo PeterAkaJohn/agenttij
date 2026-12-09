@@ -5,7 +5,7 @@
 start layouts/agenttij-workspace.kdl --group ';;' --option 'serialization_interval 1'
 # A second session, working in `proj`. From a layout, because a session with no
 # client refuses `new-pane`.
-sh 'mkdir proj && printf "layout { pane command=\"sleep\" cwd=\"%s\" { args \"600\"; }; }" "$PWD/proj" > gone.kdl && zellij --layout gone.kdl attach -b gone'
+sh 'mkdir proj && printf "layout { pane command=\"sleep\" cwd=\"%s\" { args \"600\"; }; }" "$(pwd)/proj" > gone.kdl && zellij --layout gone.kdl attach -b gone'
 sh 'for i in 1 2 3 4 5 6; do grep -qs proj cache/zellij/*/session_info/*/session-layout.kdl && exit 0; sleep 1; done; exit 1'
 # Killed the way a reboot kills it: nothing gets to tidy up after itself.
 sh 'id=$(grep -ls "name \"gone\"" cache/zellij/*/session_info/*/session-metadata.kdl | xargs dirname | xargs basename) && pkill -9 -f "^[^ ]*zellij --server .*/$id\$"'
