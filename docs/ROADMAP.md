@@ -23,10 +23,12 @@ Measured, not assumed, and every idea below is bent around them.
 - **Suppressed panes forget their geometry.**
   Every layout idea that "just moves panes around" pays for this.
   Closing one un-hid it until 0.46.
-- **Zellij keeps terminal notifications to itself.**
-  It parses OSC 9 and 777, then hands them only to the clients' terminals; no plugin event carries them.
-  What does reach a plugin, since 0.46, is OSC 7501: a program saying it is working, blocked or done, which Claude Code sends by itself.
-  An agent that sends neither and has no hook stays invisible unless its pane is read.
+- **A notification says that something happened, not what.**
+  Since 0.46 the bell and OSC 9 and 777 reach a plugin as attention (`PaneAttentionChanged`): `NeedsYou`, with the notification's text.
+  Only for a pane out of sight, though: one on screen is marked seen at once (measured).
+  Agents notify when a turn ends as well as when they ask something, so attention cannot tell waiting from done, and output going quiet is what reading the screen already sees.
+  OSC 7501 is the one that says which: a program saying it is working, blocked or done, which Claude Code sends by itself.
+  An agent that sends none of these and has no hook stays invisible unless its pane is read.
 
 ## Built
 
@@ -44,6 +46,7 @@ Measured, not assumed, and every idea below is bent around them.
 - **What an agent left uncommitted**, `+120−30`, counted by the hook when it finishes.
 - **Worktree groups** (`w`, `Alt w`): a new group in a fresh git worktree, let go of when the group closes unless it holds work.
 - **Status for agents without a hook**, read off their screens with `dump-screen`, and found by what they run as well as by title.
+  What a pane runs and where it works is heard from Zellij as it changes (`CommandChanged`, `CwdChanged`), not asked a pane at a time.
 - **A live peek**: Zellij's own view of the pane, in colour, for any session on the machine; a pane on another machine is still read over ssh.
   It cost `ReadPaneContents`, the first permission added since the installer started granting them, so the installer has to run again after an update: a session still running an older build rewrites the grant without it, and the next sidebar sits on an invisible prompt.
 - **On the web**: `s` opens Zellij's share screen, and the sidebar says on its first line while the session is shared.
