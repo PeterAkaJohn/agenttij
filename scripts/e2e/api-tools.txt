@@ -40,3 +40,14 @@ sleep 1
 report terminal_4 done
 sleep 4
 sh 'grep -qx "{\"ok\":true,\"group\":4,\"status\":\"unread\"}" done.json && grep -qx 0 done.code'
+
+# As an MCP server it answers what it is asked while it waits on a group.
+report terminal_4 running
+sh 'printf "%s\n" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"wait_group\",\"arguments\":{\"group\":4,\"timeout\":60}}}" "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}" > ask.jsonl'
+wait 'drawn.sidebar=*◐*'
+keys '(cat $AGENTTIJ_SESSION_DIR/ask.jsonl; sleep 12) | agenttij mcp > $AGENTTIJ_SESSION_DIR/mcp.jsonl &\r'
+sleep 2.5
+sh 'cat mcp.jsonl; test "$(wc -l < mcp.jsonl)" = 1 && grep -q "\"id\":2" mcp.jsonl'
+report terminal_4 done
+sleep 4
+sh 'tail -n1 mcp.jsonl | grep "\"id\":1" | grep -q unread'

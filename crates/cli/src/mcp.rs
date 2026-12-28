@@ -11,20 +11,38 @@ use serde_json::{json, Value};
 const PROTOCOL: &str = "2025-06-18";
 
 pub fn serve() -> std::io::Result<()> {
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
+    for line in std::io::stdin().lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        let in_zellij = std::env::var_os("ZELLIJ_SESSION_NAME").is_some();
-        if let Some(reply) = handle(&line, in_zellij) {
-            writeln!(stdout, "{reply}")?;
-            stdout.flush()?;
+        // Aside, because it can take minutes and the client may ask for
+        // anything else meanwhile - `ping` included, whose silence reads as a
+        // dead server. The rest is answered in order.
+        if waits(&line) {
+            std::thread::spawn(move || answer(&line));
+        } else {
+            answer(&line)?;
         }
     }
     Ok(())
+}
+
+fn waits(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_ok_and(|message| {
+        message["method"] == "tools/call" && message["params"]["name"] == "wait_group"
+    })
+}
+
+fn answer(line: &str) -> std::io::Result<()> {
+    let in_zellij = std::env::var_os("ZELLIJ_SESSION_NAME").is_some();
+    let Some(reply) = handle(line, in_zellij) else {
+        return Ok(());
+    };
+    // One lock for the line and its end, or two answers could share a line.
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{reply}")?;
+    stdout.flush()
 }
 
 /// One message in, at most one out: notifications get no answer.
