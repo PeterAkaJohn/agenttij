@@ -146,17 +146,25 @@ if [ "$uninstall" -eq 1 ]; then
     exit 0
 fi
 
+# In one move: writing over a program that is running is refused ("Text file
+# busy"), and `agenttij mcp` runs for as long as the agent that started it. That
+# stopped the install halfway, new plugin and old everything else.
+put() {
+    cp "$1" "$2.new"
+    mv -f "$2.new" "$2"
+}
+
 echo "building..."
 cargo build --release --target wasm32-wasip1 --manifest-path "$repo/Cargo.toml" -p agenttij
 cargo build --release --manifest-path "$repo/Cargo.toml" -p agenttij-cli
 
 echo "installing plugin -> $plugin_dir/agenttij.wasm"
 mkdir -p "$plugin_dir"
-cp "$wasm" "$plugin_dir/agenttij.wasm"
+put "$wasm" "$plugin_dir/agenttij.wasm"
 
 echo "installing command -> $bin_dir/agenttij"
 mkdir -p "$bin_dir"
-cp "$repo/target/release/agenttij" "$bin_dir/agenttij"
+put "$repo/target/release/agenttij" "$bin_dir/agenttij"
 case ":$PATH:" in
 *":$bin_dir:"*) ;;
 *) echo "  $bin_dir is not on your PATH: agents will not find \`agenttij\`" ;;
@@ -189,7 +197,7 @@ done
 
 echo "installing hook -> $hook_path"
 mkdir -p "$hook_dir"
-cp "$repo/plugins/agenttij/hooks/agenttij-state.sh" "$hook_path"
+put "$repo/plugins/agenttij/hooks/agenttij-state.sh" "$hook_path"
 chmod +x "$hook_path"
 
 if plugin_reports; then

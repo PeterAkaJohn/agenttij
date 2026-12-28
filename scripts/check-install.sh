@@ -37,8 +37,14 @@ check() {
     fi
 }
 
-echo "install"
-sh "$repo/scripts/install.sh" >"$work/install.out" 2>&1 || {
+echo "install, with a Claude Code from before some of the hooks"
+mkdir -p "$work/bin"
+cat >"$work/bin/claude" <<'EOF'
+#!/bin/sh
+[ "$1" = --version ] && echo "2.1.90 (Claude Code)"
+EOF
+chmod +x "$work/bin/claude"
+PATH="$work/bin:$PATH" sh "$repo/scripts/install.sh" >"$work/install.out" 2>&1 || {
     cat "$work/install.out"
     exit 1
 }
@@ -51,6 +57,7 @@ check "layouts point at the installed plugin" '! grep -q "file:~/" "$XDG_CONFIG_
 for state in idle running needs-input done gone; do
     check "hook registered for $state" 'grep -q "agenttij-state.sh'"'"' $state" "$settings"'
 done
+check "no hook an older Claude Code does not know" '! grep -q "Interrupt" "$settings"'
 for permission in ReadApplicationState ChangeApplicationState RunCommands OpenTerminalsOrPlugins WriteToStdin; do
     check "granted $permission" 'grep -A6 "^\"$plugin\"" "$permissions" | grep -q "$permission"'
 done
@@ -59,13 +66,21 @@ check "Alt w bound" 'grep -q "bind \"Alt w\"" "$config"'
 check "Alt ? bound" 'grep -q "bind \"Alt ?\"" "$config"'
 check "the config still parses" 'zellij --config "$config" setup --check 2>&1 | grep -q "Well defined"'
 
-echo "install again"
-sh "$repo/scripts/install.sh" >"$work/again.out" 2>&1
+echo "install again, with Claude Code new enough and the command running"
+sed -i.bak 's/2\.1\.90/2.1.335/' "$work/bin/claude"
+mkfifo "$work/stdin"
+"$HOME/.local/bin/agenttij" mcp <"$work/stdin" &
+exec 3>"$work/stdin"
+PATH="$work/bin:$PATH" sh "$repo/scripts/install.sh" >"$work/again.out" 2>&1 || cat "$work/again.out"
+exec 3>&-
+check "to the end" 'grep -q "^done. start a session" "$work/again.out"'
+for state in asks resumed; do
+    check "hook registered for $state" 'grep -q "agenttij-state.sh'"'"' $state" "$settings"'
+done
 check "keybinds written once" '[ "$(grep -c "agenttij:begin" "$config")" = 1 ]'
 check "hooks registered once" '[ "$(grep -c "agenttij-state.sh'"'"' done" "$settings")" = 1 ]'
 
 echo "install with Claude Code's plugin installed"
-mkdir -p "$work/bin"
 cat >"$work/bin/claude" <<'EOF'
 #!/bin/sh
 echo '[{"id":"agenttij@agenttij","scope":"user","enabled":true}]'
