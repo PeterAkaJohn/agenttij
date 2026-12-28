@@ -211,6 +211,7 @@ notify "notify-send -u critical"
 
 `notify` runs a command when an agent becomes blocked on you, and when one finishes a turn nobody was watching.
 It is given `agenttij` and a message such as `api needs input`.
+Each thing is said once, however many sidebars and bars are open with the same command.
 
 The same plugin also comes as a one-line bar, counts first, then whoever most wants you:
 
@@ -621,6 +622,7 @@ Nothing stays listed without something alive behind it: every update reconciles 
 | `/tmp/agenttij/<session>.<pane>.seen` | when a group was last looked at, for read and unread |
 | `/tmp/agenttij/api/` | answers to agents' requests |
 | `/tmp/agenttij/<session>.<pane>.asks` | which of a conversation's agents asked last |
+| `$TMPDIR/agenttij-told/` | the last notification sent about each agent |
 | `~/.cache/agenttij/order` | project order, names and folds |
 | `~/.cache/agenttij/sessions/<name>` | a session's groups, hosts and snapshots for restoring |
 

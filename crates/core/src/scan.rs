@@ -10,7 +10,9 @@
 //! recover from on its own. A `sh` fork per tick always works.
 
 use crate::agent::{Agent, Status};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
 
 /// Host directory the hook writes to. Kept in sync with [`SCAN_SCRIPT`] and
 /// `plugins/agenttij/hooks/agenttij-state.sh` (see `scan_script_uses_the_state_dir`).
@@ -819,6 +821,42 @@ pub fn read_order_command() -> [String; 3] {
     ]
 }
 
+/// Where a notification that was sent is noted. Not beside the state files,
+/// which every sidebar on the machine reads: a test's own would then answer for
+/// a real agent, and that one's notification would never come.
+const TOLD_DIR: &str = "${TMPDIR:-/tmp}/agenttij-told";
+
+/// Runs the user's `notify` command, unless it already said this: every open
+/// sidebar hears every agent on the machine, and each used to say it. The first
+/// to make the file - `noclobber` makes that one winner - is the one that
+/// speaks, among those with the same command. Only the last thing said about a
+/// pane is kept.
+pub fn notify_command(notify: &[String], agent: &Agent, what: &str) -> Vec<String> {
+    let mut hasher = DefaultHasher::new();
+    notify.hash(&mut hasher);
+    let script = format!(
+        "mkdir -p \"{TOLD_DIR}\"; t=\"{TOLD_DIR}/$0\"; \
+         (set -C; : > \"$t.$1\") 2>/dev/null || exit 0; \
+         for o in \"$t\".*; do [ \"$o\" = \"$t.$1\" ] || rm -f \"$o\"; done; shift; exec \"$@\""
+    );
+    let mut words = vec![
+        "sh".to_owned(),
+        "-c".to_owned(),
+        script,
+        format!(
+            "{}.{}.{:x}",
+            agent.session.replace('/', "_"),
+            agent.pane,
+            hasher.finish()
+        ),
+        format!("{}-{}", agent.reported_at, what.replace(' ', "-")),
+    ];
+    words.extend(notify.iter().cloned());
+    words.push("agenttij".to_owned());
+    words.push(format!("{} {what}", agent.label()));
+    words
+}
+
 /// The text goes as an *argument*, never inside the script: a project is a path,
 /// and a path may contain anything a shell would rather it did not.
 /// A session's own half, in a file named after it — so two sidebars saving a
@@ -1308,6 +1346,46 @@ id\t77aa00bb11cc\tquit-cleanly\n\
             "attach 'x; touch /tmp/pwned'"
         );
         assert!(dump_command("dev1", evil, 7).contains(&quoted(evil)));
+    }
+
+    #[test]
+    fn a_thing_is_said_once_however_many_sidebars_hear_it() {
+        let dir = std::env::temp_dir().join(format!("agenttij-told-{}", std::process::id()));
+        let say = |at: u64, what: &str| {
+            let agent = Agent {
+                session: "main".into(),
+                pane: 3,
+                reported_at: at,
+                cwd: "/src/api".into(),
+                root: "/src/api".into(),
+                ..Agent::default()
+            };
+            let mut command = notify_command(&["echo".to_owned()], &agent, what);
+            command[2] = command[2].replace(TOLD_DIR, &dir.to_string_lossy());
+            let ran = std::process::Command::new(&command[0])
+                .args(&command[1..])
+                .output()
+                .expect("sh runs");
+            String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+        };
+        let said = [
+            say(10, "needs input"),
+            say(10, "needs input"),
+            say(10, "finished"),
+            say(12, "needs input"),
+        ];
+        let kept = std::fs::read_dir(&dir).map(|files| files.count());
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(
+            said,
+            [
+                "agenttij api needs input",
+                "",
+                "agenttij api finished",
+                "agenttij api needs input"
+            ]
+        );
+        assert_eq!(kept.expect("a directory"), 1, "only the last one is kept");
     }
 
     #[test]

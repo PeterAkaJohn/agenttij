@@ -51,3 +51,12 @@ sh 'cat mcp.jsonl; test "$(wc -l < mcp.jsonl)" = 1 && grep -q "\"id\":2" mcp.jso
 report terminal_4 done
 sleep 4
 sh 'tail -n1 mcp.jsonl | grep "\"id\":1" | grep -q unread'
+
+# What the sidebar hides, `!` here, an agent still finds.
+keys '\033s' '!'
+wait 'drawn.sidebar=nothing needs you*'
+keys '\033l'
+wait focus=terminal_0
+keys 'agenttij list > $AGENTTIJ_SESSION_DIR/hidden.json\r'
+sleep 1.5
+sh 'grep -q "\"group\":0" hidden.json && grep -q "\"group\":4" hidden.json'

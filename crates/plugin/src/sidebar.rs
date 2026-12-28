@@ -221,6 +221,8 @@ pub struct Sidebar {
     roots: BTreeMap<u32, (String, String)>,
     /// Ticks until the session list is re-read.
     sessions_in: u8,
+    /// The sessions agents report from that were not alive when last asked.
+    strangers: BTreeSet<String>,
     /// The machines whose answer is still on its way.
     asked: BTreeSet<String>,
     /// The sessions the last `SessionUpdate` named, to ask again when they move.
@@ -730,15 +732,11 @@ impl ZellijPlugin for Sidebar {
             "worktree" => {
                 let on_screen = self.row_in(self.slot());
                 let row = self
-                    .agents
+                    .rows_here
                     .iter()
-                    .find(|agent| {
-                        agent.kind == Kind::Row
-                            && self.is_here(agent)
-                            && Some(agent.pane) == on_screen
-                    })
+                    .find(|(_, row)| Some(row.pane) == on_screen)
                     .cloned();
-                if let Some(row) = row {
+                if let Some((_, row)) = row {
                     self.worktree(&row);
                 }
             }
@@ -996,6 +994,7 @@ impl Sidebar {
             // from the default one would take the file's projects, names and
             // rows with it.
             self.order_loaded = true;
+            self.answer_to_old_names();
             self.settle_rows();
             self.rebuild();
             return true;
@@ -1076,28 +1075,41 @@ impl Sidebar {
         // The clock goes in front, where `date` used to put it.
         let mut stamped = format!("{}\n", unix_now()).into_bytes();
         stamped.extend_from_slice(stdout);
-        let Some(result) = scan::parse(&stamped) else {
+        let Some(mut result) = scan::parse(&stamped) else {
             return false;
         };
+        for agent in &mut result.agents {
+            agent.session = self.known_as(std::mem::take(&mut agent.session));
+        }
 
         let was = std::mem::replace(&mut self.now, result.now);
         let same = self.last_scan.as_deref() == Some(stdout);
         if !same {
             self.last_scan = Some(stdout.to_vec());
-            let stranger = result
+            // Once per stranger. A session that ended leaves its agents' files,
+            // and one renamed still reports under the old name: asking for the
+            // list on every scan that changed dialled every session each time.
+            let strangers: BTreeSet<String> = result
                 .agents
                 .iter()
-                .any(|agent| agent.host.is_empty() && !self.live_sessions.contains(&agent.session));
-            if stranger {
+                .filter(|agent| !self.live_sessions.contains(&agent.session))
+                .map(|agent| agent.session.clone())
+                .collect();
+            if !strangers.is_subset(&self.strangers) {
                 self.sessions_in = 0;
             }
+            self.strangers = strangers;
         }
         let answered = self.answered.clone();
         self.previous_session = result.from.filter(|from| *from != self.current_session);
         // The later of the two: a look written a moment ago can be missing from
         // a scan that started before it landed, and must not come back unread.
         // Kept only for rows something still reports on, so it stays small.
-        let mut seen = result.seen;
+        let mut seen: BTreeMap<(String, u32), u64> = BTreeMap::new();
+        for ((session, pane), at) in result.seen {
+            let known = seen.entry((self.known_as(session), pane)).or_default();
+            *known = (*known).max(at);
+        }
         for (row, at) in std::mem::take(&mut self.seen) {
             let reported = result
                 .agents
@@ -1170,6 +1182,27 @@ impl Sidebar {
             })
     }
 
+    /// An agent that was running before this session was renamed still writes
+    /// its state under the name it was born with. As the scan is read, not as
+    /// the list is built: whatever compares the two found no such agent, and one
+    /// in a renamed session was never said to have finished.
+    fn known_as(&self, session: String) -> String {
+        match self.arrangement.aliases.get(&self.current_session) {
+            Some(names) if names.contains(&session) => self.current_session.clone(),
+            _ => session,
+        }
+    }
+
+    /// The same for what is already read, when the names are learned.
+    fn answer_to_old_names(&mut self) {
+        let mut reported = std::mem::take(&mut self.reported);
+        for agent in &mut reported {
+            agent.session = self.known_as(std::mem::take(&mut agent.session));
+        }
+        self.reported = reported;
+        self.last_scan = None;
+    }
+
     /// Rebuilds the visible list from the last scan and the current panes.
     ///
     /// Idempotent, and safe to call from either input: reconciliation drops
@@ -1204,15 +1237,6 @@ impl Sidebar {
                     panes: row.panes,
                     ..Agent::default()
                 });
-            }
-        }
-        // An agent that was running before this session was renamed still writes
-        // its state under the name it was born with.
-        if let Some(names) = self.arrangement.aliases.get(&self.current_session) {
-            for agent in reported.iter_mut().filter(|agent| agent.host.is_empty()) {
-                if names.contains(&agent.session) {
-                    agent.session = self.current_session.clone();
-                }
             }
         }
         // Against both lists: a pane the manifest drops for one update while it
@@ -1277,12 +1301,6 @@ impl Sidebar {
             }
         }
 
-        // Only what needs you: rows, not the panes underneath them — a pane is
-        // never the thing that is blocked.
-        if self.only_blocked {
-            agents.retain(|agent| agent.status == Status::NeedsInput);
-        }
-
         if self.config.scope == Scope::Session {
             // A machine you asked to watch is not "another session": `scope`
             // decides how far to look on *this* box, and you already said how
@@ -1291,6 +1309,21 @@ impl Sidebar {
         }
         agent::sort_for_display(&mut agents, &self.current_session);
         let mut agents = self.arranged(agents);
+        // Before `!` and folding hide any: what is hidden still has a frame to
+        // title, a worktree to let go of, and an agent asking after it.
+        self.rows_here = agents
+            .iter()
+            .filter(|row| self.is_here(row))
+            .map(|row| {
+                let key = project::key(row, &self.arrangement.names).to_owned();
+                (key, row.clone())
+            })
+            .collect();
+        // Only what needs you: rows, not the panes underneath them — a pane is
+        // never the thing that is blocked.
+        if self.only_blocked {
+            agents.retain(|agent| agent.status == Status::NeedsInput);
+        }
         if self.config.solo {
             agents = self.with_expanded_panes(agents);
         }
@@ -1299,12 +1332,8 @@ impl Sidebar {
         // act on.
         self.projects.clear();
         self.project_roots.clear();
-        self.rows_here.clear();
         for row in agents.iter().filter(|row| row.kind == Kind::Row) {
             let key = project::key(row, &self.arrangement.names).to_owned();
-            if row.session == self.current_session && row.host.is_empty() {
-                self.rows_here.push((key.clone(), row.clone()));
-            }
             self.project_roots
                 .entry(key.clone())
                 .or_default()
@@ -2130,6 +2159,7 @@ impl Sidebar {
         }
 
         rename_session(name);
+        self.answer_to_old_names();
         self.save_order();
         self.rebuild();
     }
@@ -2407,13 +2437,17 @@ impl Sidebar {
     }
 
     /// Says an agent finished - unless its row is already read, which means
-    /// someone was looking at it as it finished and needs no telling.
+    /// someone was looking at it as it finished and needs no telling. From the
+    /// looks, not from the list: a folded project's rows are not in it.
     fn notify_finished(&self, finished: &Agent) {
-        let unread = self
-            .agents
-            .iter()
-            .any(|row| row.key() == finished.key() && row.status == Status::Unread);
-        if unread {
+        let row = match self.is_here(finished) {
+            true => self.row_in(Some(finished.pane)).unwrap_or(finished.pane),
+            // Another session's sidebar says its own.
+            false if self.config.scope == Scope::Session => return,
+            false => finished.pane,
+        };
+        let looked = self.seen.get(&(finished.session.clone(), row));
+        if looked.is_none_or(|looked| finished.reported_at > *looked) {
             actions::notify(&self.config.notify, finished, "finished");
         }
     }
@@ -2685,10 +2719,10 @@ impl Sidebar {
     /// no working directory - so this is `None` for exactly the rows a restore
     /// cannot place by directory.
     fn row_cwd(&self, primary: u32) -> Option<String> {
-        self.agents
+        self.rows_here
             .iter()
-            .find(|agent| agent.pane == primary && agent.kind == Kind::Row)
-            .map(|agent| agent.cwd.clone())
+            .find(|(_, row)| row.pane == primary)
+            .map(|(_, row)| row.cwd.clone())
             .filter(|cwd| cwd.starts_with('/'))
             .or_else(|| self.cwds.get(&primary).cloned())
             .filter(|cwd| cwd.starts_with('/'))
@@ -3049,7 +3083,7 @@ impl Sidebar {
         // The row's own status, not the visible pane's: what the frame is for is
         // telling you about the agent while you are looking at something else in
         // its row.
-        let Some(row) = self.agents.iter().find(|agent| agent.pane == primary) else {
+        let Some((_, row)) = self.rows_here.iter().find(|(_, row)| row.pane == primary) else {
             return;
         };
         // Named after its directory, never after the pane's own title. `label`
@@ -3312,17 +3346,16 @@ impl Sidebar {
     /// `worktree_answered` says. Its branch goes too, unless it has commits.
     fn let_worktrees_go(&mut self, closing: &[u32]) {
         let going: BTreeSet<(String, String)> = self
-            .agents
+            .rows_here
             .iter()
-            .filter(|agent| {
-                self.is_here(agent) && agent.kind == Kind::Row && closing.contains(&agent.pane)
-            })
-            .filter_map(|agent| project::worktree_of(&agent.cwd))
+            .filter(|(_, row)| closing.contains(&row.pane))
+            .filter_map(|(_, row)| project::worktree_of(&row.cwd))
             .map(|(repo, worktree)| (repo.to_owned(), worktree.to_owned()))
             .collect();
         for (repo, worktree) in going {
             let inside = |dir: &str| dir == worktree || dir.starts_with(&format!("{worktree}/"));
-            let still_used = self.agents.iter().chain(&self.reported).any(|agent| {
+            let rows = self.rows_here.iter().map(|(_, row)| row);
+            let still_used = rows.chain(&self.agents).chain(&self.reported).any(|agent| {
                 agent.host.is_empty()
                     && !(self.is_here(agent) && closing.contains(&agent.pane))
                     && inside(&agent.cwd)

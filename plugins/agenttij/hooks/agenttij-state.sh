@@ -25,7 +25,7 @@ b="$d/$ZELLIJ_SESSION_NAME.$ZELLIJ_PANE_ID"
 f="$b.state"
 
 if [ "$s" = gone ]; then
-    rm -f "$f" "$b.seen" "$b.asks"
+    rm -f "$f" "$b.seen" "$b.asks" "${TMPDIR:-/tmp}/agenttij-told/${b##*/}".*
     # Or the shell left behind comes back as the agent that has just exited.
     [ -n "${2:-}" ] && zellij action set-resurrect-command --clear >/dev/null 2>&1 </dev/null &
     exit 0

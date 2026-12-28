@@ -1,0 +1,26 @@
+# What `notify` says does not depend on what is drawn: `!` leaves only the
+# blocked groups, and one that finishes out of sight is still said - as the frame
+# of the pane on screen still follows its agent. And it is said once, although
+# another session's sidebar hears the same agents.
+start layouts/agenttij-workspace.kdl --group ';;' --set 'notify=$AGENTTIJ_SESSION_DIR/note'
+sh 'printf "#!/bin/sh\necho \"\$*\" >> \"\$(dirname \"\$0\")/notes\"\n" > note && chmod +x note && : > notes'
+sh 'zellij --layout layout.kdl attach -b e2e-notify-once-other'
+report terminal_0 running
+keys '\033h' n
+wait visible=terminal_3
+report terminal_3 running
+wait 'title.slot=◐ *' 'drawn.sidebar=›◐ *'
+
+keys '\033h' '!'
+wait 'drawn.sidebar=nothing needs you*'
+report terminal_3 idle
+wait 'title.slot=○ *'
+report terminal_0 done
+sleep 3
+sh 'cat notes; test "$(grep -c "agenttij finished" notes)" = 1'
+
+sh ': > notes'
+report terminal_0 needs-input
+wait 'drawn.sidebar=›⚠ *'
+sleep 2
+sh 'cat notes; test "$(grep -c "agenttij needs input" notes)" = 1'

@@ -160,10 +160,8 @@ pub fn notify(command: &[String], agent: &Agent, what: &str) {
     if command.is_empty() {
         return;
     }
-    let message = format!("{} {what}", agent.label());
-    let mut words: Vec<&str> = command.iter().map(String::as_str).collect();
-    words.push("agenttij");
-    words.push(&message);
+    let command = agenttij_core::scan::notify_command(command, agent, what);
+    let words: Vec<&str> = command.iter().map(String::as_str).collect();
     run_command(&words, BTreeMap::new());
 }
 
