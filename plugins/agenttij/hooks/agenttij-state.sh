@@ -116,26 +116,6 @@ if [ -z "$r" ]; then
     esac
 fi
 
-# What the agent left uncommitted, counted once when it finishes: the one moment
-# the number means "this is what there is to review". New files count too - they
-# are added, intent-to-add only, to a copy of the index, so the real one is never
-# touched. Outside a repository, or with git before 2.31 (`--path-format`), there
-# is no number.
-c=""
-if [ "$s" = done ] &&
-    i=$(git -C "$w" rev-parse --path-format=absolute --git-path index 2>/dev/null) &&
-    t=$(mktemp 2>/dev/null); then
-    cp "$i" "$t" 2>/dev/null
-    GIT_INDEX_FILE=$t git -C "$w" add -N :/ 2>/dev/null
-    c=$(GIT_INDEX_FILE=$t git -C "$w" diff HEAD --shortstat 2>/dev/null | awk '
-        { for (n = 2; n <= NF; n++) {
-            if ($n ~ /^insertion/) a = $(n - 1)
-            if ($n ~ /^deletion/) e = $(n - 1)
-        } }
-        END { if (a + e) printf "+%d-%d", a, e }')
-    rm -f "$t"
-fi
-
 # Zellij saves the pane on screen with what it should run when the session comes
 # back (0.46). Once per conversation, which the last line says: `zellij` is a
 # process and a socket, and this runs on every prompt.
@@ -149,8 +129,39 @@ fi
 # The seventh field is left empty: it was the host, and a plugin from before
 # would take anything there for one.
 mkdir -p "$d" 2>/dev/null || exit 0
-printf '%s\t%s\t%s\t%s\t%s\t%s\t\t%s\t%s\n' \
-    "$s" "$ZELLIJ_SESSION_NAME" "$ZELLIJ_PANE_ID" "$(date +%s)" \
-    "$w" "$r" "$c" "$u" >"$f" 2>/dev/null
+n=$(date +%s)
+line() {
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t\t%s\t%s\n' \
+        "$s" "$ZELLIJ_SESSION_NAME" "$ZELLIJ_PANE_ID" "$n" "$w" "$r" "$1" "$u"
+}
+line "" >"$f" 2>/dev/null
+
+# What the agent left uncommitted, counted once when it finishes: the one moment
+# the number means "this is what there is to review". New files count too - they
+# are added, intent-to-add only, to a copy of the index, so the real one is never
+# touched. Outside a repository, or with git before 2.31 (`--path-format`), there
+# is no number.
+#
+# After the report and in the background: in a big repository this takes longer
+# than the hook is given, and an agent killed before it reported stayed running.
+# Added only to the line written above - by then there may be a newer one.
+if [ "$s" = done ]; then
+    (
+        i=$(git -C "$w" rev-parse --path-format=absolute --git-path index) || exit
+        t=$(mktemp) || exit
+        cp "$i" "$t"
+        GIT_INDEX_FILE=$t git -C "$w" add -N :/
+        c=$(GIT_INDEX_FILE=$t git -C "$w" diff HEAD --shortstat | awk '
+            { for (n = 2; n <= NF; n++) {
+                if ($n ~ /^insertion/) a = $(n - 1)
+                if ($n ~ /^deletion/) e = $(n - 1)
+            } }
+            END { if (a + e) printf "+%d-%d", a, e }')
+        rm -f "$t"
+        o=""
+        IFS= read -r o <"$f"
+        [ -n "$c" ] && [ "$o" = "$(line "")" ] && line "$c" >"$f"
+    ) >/dev/null 2>&1 </dev/null &
+fi
 
 exit 0

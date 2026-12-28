@@ -11,3 +11,11 @@ report terminal_0 running --cwd work/sub
 wait 'title.slot=◐ work 1/3'
 
 sh 'cd work && test "$(git status --porcelain sub)" = "?? sub/"'
+
+# Counting takes as long as the repository is big, and the hook is given five
+# seconds: that the agent finished is said first, and nothing waits for the rest.
+sh 'printf "#!/bin/sh\nsleep 2\n" > slow && chmod +x slow && git -C work config core.fsmonitor "$(pwd)/slow" && touch began'
+report terminal_0 done --cwd work/sub
+sh 'took=$(($(date +%s) - $(stat -c %Y began))); echo "reported in ${took}s"; test "$took" -lt 2'
+wait 'title.slot=✓ work 1/3' --timeout 2
+wait 'title.slot=✓ work 1/3 +4−2' --timeout 30
