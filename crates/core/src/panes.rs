@@ -134,6 +134,15 @@ pub fn confirms(panes: &[PaneSnapshot], session: &str, tab: usize, showing: u32)
         })
 }
 
+/// Whether Zellij brought this session's panes back, rather than opening them
+/// new: a pane comes back with the title a sidebar gave it. Only the first list
+/// can say, because after it this sidebar names panes too.
+pub fn brought_back(panes: &[PaneSnapshot], session: &str) -> bool {
+    panes
+        .iter()
+        .any(|pane| pane.session == session && crate::format::own_title(&pane.title).is_some())
+}
+
 /// Drops agents that no longer have anything running behind them.
 ///
 /// Liveness is judged at two different resolutions, because that is all Zellij
@@ -704,6 +713,14 @@ mod tests {
         let far = [elsewhere, vec![pane("main", 1, 8, "beside")]].concat();
         assert!(confirms(&far, "main", 0, 6));
         assert!(confirms(&far, "main", 0, 7));
+    }
+
+    #[test]
+    fn a_session_brought_back_has_a_title_a_sidebar_wrote() {
+        let new = vec![pane("main", 0, 0, "claude"), pane("other", 0, 0, "· api")];
+        assert!(!brought_back(&new, "main"));
+        let back = vec![pane("main", 0, 0, "· offichaos 1/3")];
+        assert!(brought_back(&back, "main"));
     }
 
     #[test]

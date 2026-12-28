@@ -261,6 +261,7 @@ When a session comes back in a new Zellij server, its sidebar rebuilds the group
 The pane Zellij brought back keeps its place: it is the group it was on screen for, and gets that group's other panes.
 
 The same happens when Zellij had nothing to resurrect and you start a session with that name again, which is what the `zj` function above does.
+Only with a name you chose: Zellij's own (`quadratic-donkey`) come round again, so a new session that gets one starts empty, and what the old one had stays in the palette under `restore`.
 Program arguments are not kept, because a pane only reports the program it runs: `nvim +42 file` comes back as `nvim`.
 
 A Claude Code agent comes back in the conversation it was having: its hook hands both Zellij and that record `claude --resume <session id>`, so every group, parked or on screen, reopens it rather than starting a new one.

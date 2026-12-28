@@ -1,0 +1,24 @@
+# Zellij's random names come round again: a new session was handed the name of
+# one from weeks before, in another directory, and taken for it. Its agent ran
+# where it was started and the panes behind it opened in the old directory.
+start layouts/agenttij-workspace.kdl --group 'cat;;' --option 'serialization_interval 1'
+# The head runs the template's own command, as `claude` does in the template
+# layout: that is what matched it to the old session's group.
+sh 'mkdir old new && sed "0,/^ *pane$/s//pane command=\"cat\"/" layout.kdl > head.kdl && grep -c "pane command=\"cat\"" head.kdl'
+# What agents report is filed by session name for the whole machine, so not a
+# name a real session has: its files would be read here, and deleted at the end.
+sh 'for n in vitreous-xylophone oblong-sitar implacable-cymbal zippy-tomato; do ls /tmp/agenttij/$n.* >/dev/null 2>&1 || { echo $n > name; exit 0; }; done; exit 1'
+# Its client's keys: Alt g once the file `go` is there, and never an end of file.
+sh 'echo "cd \$1; shift; ((while [ ! -e ../go ]; do sleep 0.2; done; printf \"\\033g\"; sleep 60) | script -qfc \"stty cols 160 rows 40; exec zellij \$*\" ../client.\$\$) >/dev/null 2>&1 &" > open.sh'
+sh 'echo "n=0; for p in \$(pgrep -P \"\$(pgrep -d, -f \"^[^ ]*zellij --server \$(pwd)/sock/\")\"); do [ \"\$(readlink /proc/\$p/cwd)\" = \"\$(pwd)/\$1\" ] && n=\$((n+1)); done; echo \$n" > panes.sh'
+sh 'setsid sh open.sh old -s $(cat name) -n ../head.kdl; for i in 1 2 3 4 5 6 7 8; do grep -qs "^w.*/old	cat	" cache/agenttij/sessions/$(cat name) && [ "$(sh panes.sh old)" = 3 ] && exit 0; sleep 1; done; sh panes.sh old; cat cache/agenttij/sessions/*; exit 1'
+# Gone from Zellij, so the name is free again; the sidebar's record is not.
+sh 'zellij delete-session --force $(cat name); sleep 1; [ "$(sh panes.sh old)" = 0 ] && grep -q "/old	" cache/agenttij/sessions/$(cat name)'
+sh 'setsid sh open.sh new -s $(cat name) -n ../head.kdl; for i in 1 2 3 4 5 6 7 8; do [ "$(sh panes.sh new)" = 3 ] && break; sleep 1; done; sleep 2; echo "panes in new: $(sh panes.sh new), in old: $(sh panes.sh old)"; [ "$(sh panes.sh new)" = 3 ] && [ "$(sh panes.sh old)" = 0 ]'
+# What the old one had is still there to ask for.
+sh 'grep -q "^w.*/old	" cache/agenttij/sessions/$(cat name)'
+# A session Zellij did bring back has every group, whatever it is called: two
+# here, less the head on screen, which waits for Enter.
+sh 'touch go; for i in 1 2 3 4 5 6 7 8; do [ "$(sh panes.sh new)" = 6 ] && [ "$(grep -c "^w.*/new	" cache/agenttij/sessions/$(cat name))" = 2 ] && exit 0; sleep 1; done; cat cache/agenttij/sessions/$(cat name); exit 1'
+sh 'sleep 2; rm go; for p in $(pgrep -f "^[^ ]*zellij --server $(pwd)/sock/"); do [ "$(readlink /proc/$p/cwd)" = "$(pwd)/new" ] && kill -9 $p; done; sleep 1; [ "$(sh panes.sh new)" = 0 ]'
+sh 'setsid sh open.sh new attach $(cat name); for i in 1 2 3 4 5 6 7 8 9; do [ "$(sh panes.sh new)" = 5 ] && break; sleep 1; done; echo "brought back in new: $(sh panes.sh new), in old: $(sh panes.sh old)"; [ "$(sh panes.sh new)" = 5 ] && [ "$(sh panes.sh old)" = 0 ]'

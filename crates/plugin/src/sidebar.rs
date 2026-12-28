@@ -171,6 +171,9 @@ pub struct Sidebar {
     /// Whether the grouping it remembers has been put back — once per run, since
     /// after that the live grouping is the truth.
     groups_restored: bool,
+    /// Whether Zellij brought this session's panes back (`panes::brought_back`),
+    /// from the first pane list that had any.
+    brought_back: Option<bool>,
     /// Rows of a remembered workspace still to be opened, one per tick.
     restoring: Vec<order::Workspace>,
     /// Rows Zellij brought back that a remembered row is owed to: the pane, and
@@ -538,6 +541,10 @@ impl ZellijPlugin for Sidebar {
                     .filter(|pane| pane.session == self.current_session)
                     .map(|pane| pane.pane)
                     .collect();
+                if !here.is_empty() && self.brought_back.is_none() {
+                    self.brought_back =
+                        Some(panes::brought_back(&self.panes, &self.current_session));
+                }
                 // Before reconciling, which is what turns an unknown pane into
                 // a row of its own: a pane we opened and lost the id of is in
                 // this list and in no row, and it belongs to the row it was
@@ -2290,8 +2297,20 @@ impl Sidebar {
                     .collect();
                 self.groups.restore(&live);
             }
+            // A new session under a name Zellij made up before. It draws from a
+            // few thousand and only avoids those it still keeps a session for,
+            // so the record is another session's, often in another directory:
+            // restoring it opened that session's panes behind a new agent. The
+            // snapshot stays, for the palette to offer.
+            Some(_)
+                if self.brought_back != Some(true)
+                    && scan::looks_generated(&self.current_session) =>
+            {
+                self.arrangement.hosts.remove(&self.current_session);
+                self.arrangement.aliases.remove(&self.current_session);
+            }
             // Another server: Zellij resurrected this session, or it was started
-            // again under the name of one that had groups. Its pane ids are
+            // again under a name someone chose, that had groups. Its pane ids are
             // somebody else's - Zellij hands the same numbers out again, and
             // grouping by them would bundle unrelated panes - and what it had is
             // the snapshot its last run kept, which is what to come back to.

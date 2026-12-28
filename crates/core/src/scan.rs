@@ -391,19 +391,32 @@ fn pane_project(title: &str) -> Option<String> {
     (!project.is_empty()).then(|| project.to_owned())
 }
 
+/// The words Zellij makes a session's name up from (`zellij-utils`,
+/// `sessions.rs`; the same in 0.45.1 and 0.46.1).
+const ADJECTIVES: &str = "\
+    adamant adept adventurous arcadian auspicious awesome blossoming brave charming chatty
+    circular considerate cubic curious delighted didactic diligent effulgent erudite excellent
+    exquisite fabulous fascinating friendly glowing gracious gregarious hopeful implacable
+    inventive joyous judicious jumping kind likable loyal lucky marvellous mellifluous
+    nautical oblong outstanding polished polite profound quadratic quiet rectangular
+    remarkable rusty sensible sincere sparkling splendid stellar tenacious tremendous
+    triangular undulating unflappable unique verdant vitreous wise zippy";
+const NOUNS: &str = "\
+    aardvark accordion apple apricot bee brachiosaur cactus capsicum clarinet cowbell crab
+    cuckoo cymbal diplodocus donkey drum duck echidna elephant foxglove galaxy glockenspiel
+    goose hill horse iguanodon jellyfish kangaroo lake lemon lemur magpie megalodon mountain
+    mouse muskrat newt oboe ocelot orange panda peach pepper petunia pheasant piano pigeon
+    platypus quasar rhinoceros river rustacean salamander sitar stegosaurus tambourine tiger
+    tomato triceratops ukulele viola weasel xylophone yak zebra";
+
 /// Whether Zellij made this name up, rather than someone choosing it.
 ///
-/// Its generator joins two lowercase words with a dash (`sparkling-duck`), so a
-/// name of that shape is one nobody meant. A session started as `-s api-server`
-/// looks the same and would be renamed too, which is why naming after the folder
-/// is something a layout asks for rather than the default.
+/// By its own words and not by their shape: `lara-app` is two lowercase words
+/// and a dash as well, and it is a folder someone named a session after.
 pub fn looks_generated(name: &str) -> bool {
-    let Some((left, right)) = name.split_once('-') else {
-        return false;
-    };
-    let word =
-        |part: &str| !part.is_empty() && part.chars().all(|letter| letter.is_ascii_lowercase());
-    word(left) && word(right)
+    let among = |words: &str, word: &str| words.split_whitespace().any(|other| other == word);
+    name.split_once('-')
+        .is_some_and(|(left, right)| among(ADJECTIVES, left) && among(NOUNS, right))
 }
 
 /// Which boot this is, and which Zellij server: one line each, read by
@@ -1068,6 +1081,9 @@ mod tests {
     fn a_generated_session_name_is_two_lowercase_words() {
         assert!(looks_generated("sparkling-duck"));
         assert!(looks_generated("quiet-apple"));
+        assert!(looks_generated("adamant-aardvark") && looks_generated("zippy-zebra"));
+        assert!(!looks_generated("lara-app"), "the shape is not enough");
+        assert!(!looks_generated("api-server"));
         assert!(!looks_generated("agenttij"), "one word is a choice");
         assert!(!looks_generated("Work-Thing"), "capitals are a choice");
         assert!(!looks_generated("api-2"), "so are digits");

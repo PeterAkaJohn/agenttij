@@ -107,6 +107,8 @@ Anything a key does gets a scenario; `harness.py --help` lists the commands and 
   Then `keys`, `state`, `expect` or `wait` on checks like `focus=slot` and `title.slot=*1/3`, and `stop`, which reads the session's own log for a verdict.
   A session that fails is kept, and CI uploads it: `events.log` holds `zellij events` stamped beside every key sent, and Zellij's log holds the plugin's `walk:` lines, which say why a key that moves within a row did nothing.
   Step by step from a shell, or as a scenario file.
+- **What agents report is not sealed off.** `/tmp/agenttij` is the whole machine's and filed by session name, and `stop` deletes the files of every session it stops.
+  A scenario that names a second session itself has to pick a name nothing has files under, as `reused.txt` does, or it reads and then deletes a real agent's.
 - **A test passes only if it failed first.** Run a new scenario against the build before the fix (`AGENTTIJ_WASM` points the harness at another wasm) and watch it fail.
   The scenarios in `scripts/e2e/` were checked that way against `b09de72`.
 - **Check titles and focus, not counts.** The bugs fixed alongside the harness (a palette relabelling the pane on screen, `Alt b` with nowhere to go) left every count right; only a title and the focus were wrong.
@@ -246,6 +248,11 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   The boot also decided whether the pane ids in the file were this server's, so a sidebar resurrected inside one boot took itself for a reload and rebuilt nothing.
   Each session's file now says which server wrote it (`b`, the boot and the server's pid, which is the parent of any command the plugin runs), and a sidebar in another server rebuilds the session from its newest snapshot by itself (`Sidebar::restore_groups`).
   A `b` line from before the pid names no session; it belongs to the session its file goes on to name, because read as one line for the whole machine, the last file's boot decided for everyone and a reload dropped the groups of any other session.
+- **Zellij hands the same session name out again.** It makes one up from 65 adjectives and 65 nouns and avoids only the names it still keeps a session for, while the sidebar's files outlive those.
+  A new session called `joyous-galaxy` was taken for the one of five weeks before: its agent ran where it was started, and the old group's panes opened behind it in the old directory (`reused.txt`).
+  8 of 273 remembered names had been used in two directories by then.
+  So a record is restored when Zellij brought the panes back, which a title in the first pane list says (`panes::brought_back`), or when someone chose the name (`scan::looks_generated`).
+  The session's id does not say it: a new session keeps its *name* as id when a folder from before ids has that name.
 - **Keeping a snapshot per run means saying *which* one to restore.** The
   newest is not the best: a run whose grouping had come apart records groups of one
   pane, and restoring that rebuilds a session with nothing tied together - which
