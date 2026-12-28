@@ -432,7 +432,8 @@ impl ZellijPlugin for Sidebar {
                 // no scan changes anything.
                 let said = self.said.is_some();
                 self.tick();
-                said && self.said.is_none()
+                let read = self.read_unhooked();
+                read || (said && self.said.is_none())
             }
             Event::Visible(false) if self.config.peek.is_some() || self.config.help => {
                 close_self();
@@ -875,7 +876,6 @@ impl Sidebar {
         // The backstop for reading the arrangement, should the grant's own
         // moment have passed without it.
         self.read_order();
-        self.read_unhooked();
 
         if let Some((session, pane)) = self.config.peek.clone() {
             // Mirrored, the pane needs no reading; what is left is saying it
@@ -1005,36 +1005,6 @@ impl Sidebar {
         if context.get(scan::CONTEXT_KEY).map(String::as_str) == Some(scan::CONTEXT_PAST) {
             self.past = scan::parse_past(&String::from_utf8_lossy(stdout));
             self.refresh_palette();
-            return true;
-        }
-        if context.get(scan::CONTEXT_KEY).map(String::as_str) == Some(scan::CONTEXT_READ) {
-            let pane = context
-                .get(scan::CONTEXT_PANE)
-                .and_then(|pane| pane.parse::<u32>().ok());
-            let screen = String::from_utf8_lossy(stdout);
-            // Nothing came back when the pane is gone; that is not a screen.
-            if let (Some(pane), false) = (pane, screen.trim().is_empty()) {
-                let before = self.readings.get(&pane).map(|read| read.status);
-                let read = reading::read(self.readings.get(&pane), &screen, self.now);
-                let now = read.status;
-                self.readings.insert(pane, read);
-                self.rebuild();
-                // Told the same way a hook's report is: once, as it happens.
-                let row = self
-                    .agents
-                    .iter()
-                    .find(|agent| self.is_here(agent) && agent.pane == pane)
-                    .cloned();
-                match (before, now, row) {
-                    (Some(was), Status::NeedsInput, Some(row)) if was != Status::NeedsInput => {
-                        actions::notify(&self.config.notify, &row, "needs input")
-                    }
-                    (Some(Status::Running | Status::NeedsInput), Status::Done, Some(row)) => {
-                        self.notify_finished(&row)
-                    }
-                    _ => {}
-                }
-            }
             return true;
         }
         if context.get(scan::CONTEXT_KEY).map(String::as_str) == Some(scan::CONTEXT_BOOT) {
@@ -1223,6 +1193,12 @@ impl Sidebar {
     /// agents whose pane is gone, discovery adds agent panes that are not
     /// reporting, and the sort puts whatever needs attention on top.
     fn rebuild(&mut self) {
+        // A palette, a peek and the keybind list draw none of it, and it is not
+        // free: opening a palette asked Zellij two things and git one for every
+        // pane of the session before its first frame.
+        if !self.manages_rows() && !self.config.bar {
+            return;
+        }
         let mut reported = self.reported.clone();
         for agents in self.remote.values() {
             reported.extend(agents.iter().cloned());
@@ -2431,23 +2407,43 @@ impl Sidebar {
         }
     }
 
-    /// Reads one unhooked agent's screen every other tick, each in turn: one
-    /// fork, and only while there is an agent no hook speaks for.
-    fn read_unhooked(&mut self) {
+    /// Reads one unhooked agent's screen every other tick, each in turn, and
+    /// says whether that changed what the list shows. Asked of the host: a
+    /// `zellij action dump-screen` was a client started and connected for it.
+    fn read_unhooked(&mut self) -> bool {
         self.read_turn += 1;
         if !self.manages_rows() || self.unhooked.is_empty() || self.read_turn % 2 == 1 {
-            return;
+            return false;
         }
         let pane = self.unhooked[(self.read_turn / 2) as usize % self.unhooked.len()];
-        let command = scan::screen_command(&self.current_session, pane);
-        let words: Vec<&str> = command.iter().map(String::as_str).collect();
-        run_command(
-            &words,
-            BTreeMap::from([
-                (scan::CONTEXT_KEY.to_owned(), scan::CONTEXT_READ.to_owned()),
-                (scan::CONTEXT_PANE.to_owned(), pane.to_string()),
-            ]),
-        );
+        let screen = match get_pane_scrollback(PaneId::Terminal(pane), false) {
+            Ok(contents) => contents.viewport.join("\n"),
+            Err(_) => return false,
+        };
+        // An empty one is a pane going away, not a screen.
+        if screen.trim().is_empty() {
+            return false;
+        }
+        let before = self.readings.get(&pane).map(|read| read.status);
+        let read = reading::read(self.readings.get(&pane), &screen, self.now);
+        let now = read.status;
+        self.readings.insert(pane, read);
+        if before == Some(now) {
+            return false;
+        }
+        self.rebuild();
+        // Told the same way a hook's report is: once, as it happens.
+        let row = self.rows_here.iter().find(|(_, row)| row.pane == pane);
+        match (before, now, row) {
+            (Some(_), Status::NeedsInput, Some((_, row))) => {
+                actions::notify(&self.config.notify, row, "needs input")
+            }
+            (Some(Status::Running | Status::NeedsInput), Status::Done, Some((_, row))) => {
+                self.notify_finished(row)
+            }
+            _ => {}
+        }
+        true
     }
 
     /// Says an agent finished - unless its row is already read, which means

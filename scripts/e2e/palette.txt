@@ -1,0 +1,18 @@
+# Opening the palette asks nothing about the panes of the session: it used to
+# build a sidebar it never draws, with a `git` for every pane, before its first
+# frame.
+start layouts/agenttij-workspace.kdl --group ';;'
+sh 'printf "#!/bin/sh\necho \"\$*\" >> \"%s/asked\"\nPATH=\${PATH#*:} exec git \"\$@\"\n" "$(pwd)" > bin/git && chmod +x bin/git'
+keys '\033s' n
+wait terminals=6
+keys '\033s' n
+wait terminals=9 'title.slot=*1/3'
+sleep 2
+# The sidebar itself asks, once for a row.
+sh 'test -s asked && : > asked'
+keys '\033s' /
+wait 'drawn.screen=*┌ jump *'
+sleep 2
+sh 'cat asked; test ! -s asked'
+keys '\033'
+wait 'drawn.screen!=*┌ jump *'

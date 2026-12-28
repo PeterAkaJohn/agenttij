@@ -12,3 +12,14 @@ keys 'y\r'
 wait 'drawn.sidebar=›◐ *' --timeout 10
 # Finished while on screen: read as it finished.
 wait 'drawn.sidebar=›✓ *' --timeout 20
+
+# The same behind another row, and without a client started to read the screen.
+sh 'printf "#!/bin/sh\necho \"\$*\" >> \"%s/clients\"\nPATH=\${PATH#*:} exec zellij \"\$@\"\n" "$(pwd)" > bin/zellij && chmod +x bin/zellij'
+keys '\r'
+wait 'drawn.sidebar=›· *' --timeout 10
+keys '$AGENTTIJ_SESSION_DIR/codex\r'
+wait 'drawn.sidebar=›◐ *' --timeout 15
+keys '\033s' n
+wait where.terminal_0=parked
+wait 'drawn.sidebar=*⚠ *' --timeout 25
+sh 'cat clients 2>/dev/null; ! grep -q "dump-screen.*--pane-id" clients'
