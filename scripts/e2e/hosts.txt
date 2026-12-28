@@ -1,0 +1,7 @@
+# A machine that takes the connection and never answers, as one does after a
+# suspend, is asked once: another ssh was started every few seconds.
+start layouts/agenttij-workspace.kdl --group ';;'
+sh 'printf "#!/bin/sh\necho asked >> \"%s/asked\"\nexec sleep 600\n" "$(pwd)" > bin/ssh && chmod +x bin/ssh'
+keys '\033s' h dev1 '\r'
+sleep 14
+sh 'cat asked; test "$(wc -l < asked)" = 1'

@@ -491,13 +491,20 @@ pub fn remember_command(session: &str) -> [String; 4] {
 /// Set `ControlMaster auto` and `ControlPersist` for these hosts. With a shared
 /// connection this is a few milliseconds; without one it is a TCP handshake and
 /// a key exchange, every time.
-pub fn host_command(host: &str) -> [String; 8] {
+///
+/// `ConnectTimeout` says nothing about a connection that dies once made, which
+/// is what a shared one does over a suspend; the keepalive ends that in 15s.
+pub fn host_command(host: &str) -> [String; 12] {
     [
         "ssh".to_owned(),
         "-o".to_owned(),
         "BatchMode=yes".to_owned(),
         "-o".to_owned(),
         "ConnectTimeout=3".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveInterval=5".to_owned(),
+        "-o".to_owned(),
+        "ServerAliveCountMax=3".to_owned(),
         "-T".to_owned(),
         host.to_owned(),
         // The rows a controller published come back with the same `cat`.
@@ -541,7 +548,7 @@ pub fn dump_command(host: &str, session: &str, pane: u32) -> Vec<String> {
         host,
         "zellij",
         "--session",
-        session,
+        &quoted(session),
         "action",
         "dump-screen",
         &format!("--pane-id=terminal_{pane}"),
@@ -669,7 +676,7 @@ pub fn attach_command(host: &str, session: &str) -> [String; 5] {
         "-t".to_owned(),
         host.to_owned(),
         "zellij".to_owned(),
-        format!("attach {session}"),
+        format!("attach {}", quoted(session)),
     ]
 }
 
@@ -1289,6 +1296,18 @@ id\t77aa00bb11cc\tquit-cleanly\n\
         assert!(!remote.contains("sh -c"));
         // And whatever the shell over there would have made of a quote.
         assert!(remote_pane_script("it's", None).contains(r"-s 'it'\''s' pipe"));
+    }
+
+    /// A session's name is read off another machine, and everything after the
+    /// host is a script for the shell over there.
+    #[test]
+    fn a_session_name_is_only_ever_a_name_over_there() {
+        let evil = "x; touch /tmp/pwned";
+        assert_eq!(
+            attach_command("dev1", evil)[4],
+            "attach 'x; touch /tmp/pwned'"
+        );
+        assert!(dump_command("dev1", evil, 7).contains(&quoted(evil)));
     }
 
     #[test]

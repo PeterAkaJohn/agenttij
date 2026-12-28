@@ -46,7 +46,8 @@ the whole of it, which is where a popup is read: Zellij lists it nowhere.
 A scenario file is these commands one per line, without the session, starting
 with `start`; `sleep <seconds>` waits, `$VARIABLES` are expanded, and
 `needs VAR...` skips the scenario unless they are set; `$AGENTTIJ_SESSION_DIR`
-is the scenario's own directory. The session is stopped at the end either
+is the scenario's own directory, whose `bin/` comes first in the PATH of
+everything the session runs. The session is stopped at the end either
 way, and a run the client broke is run once more before it counts as a failure.
 """
 
@@ -112,8 +113,10 @@ def env(session):
         # What a pane the API opens runs when it is not told: `sh`, like every
         # other pane here, and not the zsh a lone Esc turns into a Meta key.
         SHELL="sh",
-        # The `agenttij` CLI an agent in a pane would run: the one just built.
-        PATH=f"{REPO / 'target/release'}{os.pathsep}{os.environ.get('PATH', '')}",
+        # First a place for a scenario to put a program of its own, to count or
+        # stand in for what the plugin runs; then the `agenttij` CLI an agent in a
+        # pane would run, the one just built.
+        PATH=f"{d / 'bin'}{os.pathsep}{REPO / 'target/release'}{os.pathsep}{os.environ.get('PATH', '')}",
     )
     clean.setdefault("LANG", "C.UTF-8")
     return clean
@@ -349,7 +352,7 @@ def start(a):
     if not wasm.exists():
         raise Failed(f"no {wasm}: cargo build -p agenttij --target wasm32-wasip1 --release")
     shutil.rmtree(d, ignore_errors=True)
-    for sub in ("cache/zellij", "tmp", "sock"):
+    for sub in ("cache/zellij", "tmp", "sock", "bin"):
         (d / sub).mkdir(parents=True)
     url = f"file:{wasm}"
 

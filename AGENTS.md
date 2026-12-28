@@ -107,6 +107,7 @@ Anything a key does gets a scenario; `harness.py --help` lists the commands and 
   Then `keys`, `state`, `expect` or `wait` on checks like `focus=slot` and `title.slot=*1/3`, and `stop`, which reads the session's own log for a verdict.
   A session that fails is kept, and CI uploads it: `events.log` holds `zellij events` stamped beside every key sent, and Zellij's log holds the plugin's `walk:` lines, which say why a key that moves within a row did nothing.
   Step by step from a shell, or as a scenario file.
+- **Count what the plugin runs with a program of your own.** A session's `bin/` comes first in the PATH of everything it runs, so a scenario can put a `git`, `ssh` or `zellij` there that writes down each call, or never answers (`palette.txt`, `hosts.txt`).
 - **What agents report is not sealed off.** `/tmp/agenttij` is the whole machine's and filed by session name, and `stop` deletes the files of every session it stops.
   A scenario that names a second session itself has to pick a name nothing has files under, as `reused.txt` does, or it reads and then deletes a real agent's.
 - **A test passes only if it failed first.** Run a new scenario against the build before the fix (`AGENTTIJ_WASM` points the harness at another wasm) and watch it fail.

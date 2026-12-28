@@ -221,6 +221,8 @@ pub struct Sidebar {
     roots: BTreeMap<u32, (String, String)>,
     /// Ticks until the session list is re-read.
     sessions_in: u8,
+    /// The machines whose answer is still on its way.
+    asked: BTreeSet<String>,
     /// The sessions the last `SessionUpdate` named, to ask again when they move.
     session_names: Vec<String>,
     /// The tab we live in, from the manifest rather than a host call.
@@ -881,6 +883,9 @@ impl Sidebar {
                 true => scan::seen_command(&session, pane, unix_now()).to_vec(),
                 false => scan::dump_command(&self.config.peek_host, &session, pane),
             };
+            if !self.asked.insert(String::new()) {
+                return;
+            }
             let words: Vec<&str> = command.iter().map(String::as_str).collect();
             let context =
                 BTreeMap::from([(scan::CONTEXT_KEY.to_owned(), scan::CONTEXT_PEEK.to_owned())]);
@@ -926,6 +931,11 @@ impl Sidebar {
                 *due -= 1;
                 continue;
             }
+            // One question at a time: over a connection that died in a suspend
+            // none is answered for minutes, and each was an ssh more.
+            if !self.asked.insert(host.clone()) {
+                continue;
+            }
             *due = HOST_TICKS;
 
             let command = scan::host_command(&host);
@@ -950,6 +960,11 @@ impl Sidebar {
     /// closing its lid should not delete the agents it had, it should stop
     /// mentioning them — which is what happens, since its rows go with its answer.
     fn absorb_host(&mut self, host: &str, exit: Option<i32>, stdout: &[u8]) -> bool {
+        self.asked.remove(host);
+        // Dropped while its answer was on the way.
+        if !self.hosts().iter().any(|watched| watched == host) {
+            return false;
+        }
         if exit != Some(0) {
             self.remote.remove(host);
             self.remote_rows.remove(host);
@@ -1048,6 +1063,7 @@ impl Sidebar {
             return true;
         }
         if context.get(scan::CONTEXT_KEY).map(String::as_str) == Some(scan::CONTEXT_PEEK) {
+            self.asked.clear();
             self.peeked = String::from_utf8_lossy(stdout)
                 .lines()
                 .map(str::to_owned)
