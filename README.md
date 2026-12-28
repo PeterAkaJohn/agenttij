@@ -623,7 +623,7 @@ Nothing stays listed without something alive behind it: every update reconciles 
 | `/tmp/agenttij/api/` | answers to agents' requests |
 | `/tmp/agenttij/<session>.<pane>.asks` | which of a conversation's agents asked last |
 | `$TMPDIR/agenttij-told/` | the last notification sent about each agent |
-| `~/.cache/agenttij/order` | project order, names and folds |
+| `~/.cache/agenttij/order` | project order, names and folds, shared by every sidebar |
 | `~/.cache/agenttij/sessions/<name>` | a session's groups, hosts and snapshots for restoring |
 
 An agent's request is a `zellij pipe` that only the sidebar holding the groups acts on, and the answer comes back in a file under `/tmp/agenttij/api/`; [docs/PLAN.md](docs/PLAN.md) explains why not over the pipe.

@@ -82,6 +82,17 @@ pub struct Arrangement {
     pub hosts: BTreeMap<String, Vec<String>>,
 }
 
+impl Arrangement {
+    /// Takes the half every sidebar shares from `other`, as the file has it now.
+    /// A session's own half stays.
+    pub fn share(&mut self, other: Arrangement) {
+        self.projects = other.projects;
+        self.rows = other.rows;
+        self.folded = other.folded;
+        self.names = other.names;
+    }
+}
+
 /// One run of a Zellij server: the machine's boot and the server's pid.
 ///
 /// The boot alone was what decided this, and a session killed and resurrected
@@ -498,6 +509,15 @@ mod tests {
 
     fn keys(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn what_another_session_changed_is_taken_and_ones_own_half_kept() {
+        let mut mine = decode("p\t/old\nn\t/src/api\tapi\nh\tmain\tdev1\n");
+        let theirs = "p\t/new\nf\tacme\nn\t/src/api\tacme\n";
+        mine.share(decode(theirs));
+        assert_eq!(encode(&mine), theirs);
+        assert_eq!(mine.hosts["main"], ["dev1"]);
     }
 
     #[test]

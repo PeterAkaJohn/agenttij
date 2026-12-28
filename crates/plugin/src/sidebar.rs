@@ -225,6 +225,9 @@ pub struct Sidebar {
     strangers: BTreeSet<String>,
     /// The machines whose answer is still on its way.
     asked: BTreeSet<String>,
+    /// Scans to let pass before the shared arrangement is taken from one again:
+    /// those that may have read the file before our own save landed.
+    saving: u8,
     /// The sessions the last `SessionUpdate` named, to ask again when they move.
     session_names: Vec<String>,
     /// The tab we live in, from the manifest rather than a host call.
@@ -1099,6 +1102,17 @@ impl Sidebar {
                 self.sessions_in = 0;
             }
             self.strangers = strangers;
+        }
+        // What another session's sidebar did to the arrangement they share.
+        // Not from a scan that may be older than what was just saved here.
+        if self.saving > 0 {
+            self.saving -= 1;
+            if self.saving == 0 {
+                self.last_scan = None;
+            }
+        } else if !same && self.order_loaded {
+            self.arrangement
+                .share(order::decode(&String::from_utf8_lossy(stdout)));
         }
         let answered = self.answered.clone();
         self.previous_session = result.from.filter(|from| *from != self.current_session);
@@ -2160,7 +2174,7 @@ impl Sidebar {
 
         rename_session(name);
         self.answer_to_old_names();
-        self.save_order();
+        self.save_session();
         self.rebuild();
     }
 
@@ -2194,7 +2208,7 @@ impl Sidebar {
         self.remote.retain(|host, _| watched.contains(host));
         self.hosts_in.retain(|host, _| watched.contains(host));
 
-        self.save_order();
+        self.save_session();
         self.rebuild();
     }
 
@@ -2563,7 +2577,7 @@ impl Sidebar {
         self.arrangement.groups.retain(|session, _| {
             *session == self.current_session || self.live_sessions.contains(session)
         });
-        self.save_order();
+        self.save_session();
     }
 
     /// Whether this exact request has already been carried out.
@@ -2753,18 +2767,23 @@ impl Sidebar {
             .collect()
     }
 
-    /// Writes the arrangement out, so a reload does not lose it. Only on a move,
-    /// which is rare — and last writer wins, which is the right answer when two
-    /// sidebars disagree about where a project belongs.
-    fn save_order(&self) {
+    /// Writes both halves of the arrangement out: for a change to what every
+    /// sidebar shares, which is rare — and last writer wins, which is the right
+    /// answer when two sidebars disagree about where a project belongs.
+    fn save_order(&mut self) {
+        self.saving = 2;
         let shared = order::encode(&self.arrangement);
         let command = scan::write_order_command(&shared);
         let words: Vec<&str> = command.iter().map(String::as_str).collect();
         run_command(&words, BTreeMap::new());
 
-        // And this session's own half, which nobody else writes. Two forks on a
-        // save rather than one; a save happens when you move something or a row
-        // changes, not on a tick.
+        self.save_session();
+    }
+
+    /// This session's own half, which nobody else writes. All that a row opening
+    /// or closing changes: writing the shared half too put back this sidebar's
+    /// copy of it, over names and an order given in another session since.
+    fn save_session(&self) {
         if self.current_session.is_empty() {
             return;
         }

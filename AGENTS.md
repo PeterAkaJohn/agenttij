@@ -236,6 +236,9 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   the file at all. Shared things (`p`, `f`, `n`) stay in `order`; a session's own
   (`b`, `g`, `w`, `h`) go to `sessions/<name>`, which only it writes. One `cat`
   reads both.
+  The shared half was read once and written back on every pane opened, so a pane opened in one session undid a project named in another since (`shared.txt`).
+  Now only a change to it writes it, and the scan reads it every tick (`Arrangement::share`), except for the two after a save, which may have started before it.
+  Both files are put in place with `mv`: a scan between the truncating and the writing would take the arrangement for an empty one, and save that.
 - **A session restarts inside a boot, and that is the case the boot id misses.**
   A session killed and resurrected comes back holding one group - Zellij does not
   serialize a parked pane - and its new sidebar replaced the snapshot describing

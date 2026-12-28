@@ -1,0 +1,25 @@
+# Names, order and folds are every sidebar's: one given in another session shows
+# here, and nothing this session does puts back the copy it started with.
+start layouts/agenttij-workspace.kdl --group ';;'
+sh 'git init -q work && git init -q other'
+report terminal_0 idle --cwd work
+keys '\033s' n
+wait terminals=6 visible=terminal_3
+report terminal_3 idle --cwd other
+wait 'drawn.sidebar=*▾ work*' 'drawn.sidebar=*▾ other*'
+
+# What a sidebar in another session writes, naming a project. A pane opened here
+# used to save the shared half too, without it.
+sh 'printf "n\t%s/work\tacme\n" "$(pwd)" >> cache/agenttij/order'
+keys '\033s' a
+wait terminals=7
+sleep 2.5
+sh 'grep -q "	acme$" cache/agenttij/order'
+wait 'drawn.sidebar=*▾ acme*'
+
+# And a change made here keeps it: `K` writes the shared half.
+sh 'printf "f\tacme\n" >> cache/agenttij/order'
+wait 'drawn.sidebar=*▸ acme*'
+keys '\033s' K
+sleep 2.5
+sh 'grep -q "	acme$" cache/agenttij/order && grep -q "^f	acme$" cache/agenttij/order'

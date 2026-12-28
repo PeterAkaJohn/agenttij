@@ -34,8 +34,12 @@ pub const STATE_DIR: &str = "/tmp/agenttij";
 /// a tick against 2.0 now, with bash as `sh` (measured, 300 runs each).
 /// The directory is not created here: the hook makes it when it has something
 /// to write, and a `mkdir` per tick is a fork per tick for nothing.
+///
+/// The shared arrangement comes along, so a project named or moved in another
+/// session reaches this one before this one saves its own copy over it.
 const SCAN_SCRIPT: &str = "exec cat /tmp/agenttij/from /tmp/agenttij/open-at \
-     /tmp/agenttij/*.state /tmp/agenttij/*.seen 2>/dev/null";
+     /tmp/agenttij/*.state /tmp/agenttij/*.seen \
+     \"${XDG_CACHE_HOME:-$HOME/.cache}/agenttij/order\" 2>/dev/null";
 
 /// Marks the session you jumped away from, in the scan output.
 const FROM_PREFIX: &str = "from=";
@@ -811,6 +815,15 @@ pub fn project_command(cwd: &str) -> [String; 4] {
 /// `get_session_environment_variables` panics and takes the plugin with it.
 const ORDER_DIR: &str = r#"d="${XDG_CACHE_HOME:-$HOME/.cache}/agenttij""#;
 
+/// Writes `$0` to a file in one move. Every sidebar reads the shared half once a
+/// second, and one caught between the truncating and the writing would take the
+/// arrangement for an empty one - and save that. The `.` keeps the unfinished
+/// copy out of the glob that reads every session's file.
+fn replace(file: &str) -> String {
+    let (dir, name) = file.rsplit_once('/').unwrap_or((".", file));
+    format!("printf '%s' \"$0\" > \"{dir}/.{name}.$$\" && mv -f \"{dir}/.{name}.$$\" \"{file}\"")
+}
+
 pub fn read_order_command() -> [String; 3] {
     [
         "sh".to_owned(),
@@ -867,7 +880,10 @@ pub fn write_session_command(session: &str, text: &str) -> [String; 5] {
         "-c".to_owned(),
         // The name goes as an argument too: it is a file name here, and a session
         // may be called anything its user typed.
-        format!("{ORDER_DIR}; mkdir -p \"$d/sessions\" && printf '%s' \"$0\" > \"$d/sessions/$1\""),
+        format!(
+            "{ORDER_DIR}; mkdir -p \"$d/sessions\" && {}",
+            replace("$d/sessions/$1")
+        ),
         text.to_owned(),
         session.replace('/', "_"),
     ]
@@ -877,7 +893,7 @@ pub fn write_order_command(text: &str) -> [String; 4] {
     [
         "sh".to_owned(),
         "-c".to_owned(),
-        format!("{ORDER_DIR}; mkdir -p \"$d\" && printf '%s' \"$0\" > \"$d/order\""),
+        format!("{ORDER_DIR}; mkdir -p \"$d\" && {}", replace("$d/order")),
         text.to_owned(),
     ]
 }
@@ -1030,6 +1046,9 @@ mod tests {
         assert_eq!(write[4], "main");
         // A name is a file name here, and a `/` in one would be a directory.
         assert_eq!(write_session_command("a/b", "")[4], "a_b");
+        // And never half of one: the file is put in place, not written in place.
+        assert!(write[2].contains("mv -f"), "{}", write[2]);
+        assert!(write_order_command("")[2].contains("mv -f \"$d/.order.$$\" \"$d/order\""));
         // One read for both halves.
         let read = read_order_command();
         assert!(read[2].contains("$d/order") && read[2].contains("sessions/"));
