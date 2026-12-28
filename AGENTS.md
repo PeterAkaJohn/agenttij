@@ -444,6 +444,8 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   `add_to_row` goes further and prefers the *focused* terminal, because a screen
   split by Zellij's own `Alt n` has two of them and the list names whichever
   comes first.
+  A pane is shown before the one it replaces is hidden, and a list is sent in between, with both on screen: it agrees with nothing yet (`panes::confirms`).
+  Taking it for agreement gave the slot back to the pane on its way out, and `Alt V` after `Alt v` split the screen once in CI.
 - **A group of the sidebar can blink out on the same staleness.** The pane list
   regressing (below) reaches `panes::reconcile` too, which reaps an agent the
   moment its pane is missing - so someone else's keypress in another session can
@@ -469,6 +471,7 @@ rechecked against 0.45.1's source when the plugin moved to it, and the ones
   from a list gets a grace, not only the ones that have never been seen
   (`GRACE_MISSING`, three updates; a pane still being born gets `GRACE_NEW`,
   ten). The cost is that a pane you close leaves its group a few updates late.
+  What is on screen and the cursor wait for the same grace: one list without the pane read as a close, and with half the cores busy `heard.txt` lost the cursor to the first row in 3 runs of 4.
 - **An action that takes over a second answers with no pane id, and does it
   anyway.** `route_action` waits `ACTION_COMPLETION_TIMEOUT` (one second,
   `route.rs`) for the id and then returns `affected_pane_id: None`, while the

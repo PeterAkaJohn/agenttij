@@ -113,6 +113,27 @@ pub fn slot(
     showing.or_else(|| visible_terminal(panes, session, tab))
 }
 
+/// Whether a pane list has caught up with the pane we put on screen.
+///
+/// In our own tab it has to be the only one there: a list taken between the
+/// show and the hide has both. One shown in another tab, or floating, replaced
+/// nothing in our slot, so being on screen is all there is to wait for.
+pub fn confirms(panes: &[PaneSnapshot], session: &str, tab: usize, showing: u32) -> bool {
+    let on_screen = || {
+        panes
+            .iter()
+            .filter(|pane| pane.session == session && !pane.suppressed)
+    };
+    on_screen()
+        .find(|pane| pane.pane == showing)
+        .is_some_and(|shown| {
+            shown.tab != tab
+                || shown.floating
+                || !on_screen()
+                    .any(|other| other.tab == tab && !other.floating && other.pane != showing)
+        })
+}
+
 /// Drops agents that no longer have anything running behind them.
 ///
 /// Liveness is judged at two different resolutions, because that is all Zellij
@@ -648,6 +669,41 @@ mod tests {
         assert_eq!(visible_terminal(&panes, "main", 0), Some(4));
         assert_eq!(visible_terminal(&panes, "main", 1), Some(5));
         assert_eq!(visible_terminal(&panes, "other", 0), None);
+    }
+
+    /// A pane is shown before the one it replaces is hidden, so a list taken
+    /// in between has both on screen. Taking that list as caught up handed the
+    /// slot back to it, which names the pane on its way out: the next `Alt V`
+    /// walked from there, parked what was already parked, and split the screen.
+    #[test]
+    fn a_list_caught_between_show_and_hide_has_not_caught_up() {
+        let between = vec![
+            pane("main", 0, 3, "leaving"),
+            pane("main", 0, 4, "shown"),
+            parked("main", 0, 5, "parked"),
+        ];
+        assert!(!confirms(&between, "main", 0, 4));
+
+        let after = vec![
+            parked("main", 0, 3, "leaving"),
+            pane("main", 0, 4, "shown"),
+            parked("main", 0, 5, "parked"),
+        ];
+        assert!(confirms(&after, "main", 0, 4));
+        // Another tab's panes, and a floating one, are not in the slot's way.
+        let elsewhere = [
+            after.clone(),
+            vec![pane("main", 1, 6, "tab"), floating("main", 0, 7, "f")],
+        ]
+        .concat();
+        assert!(confirms(&elsewhere, "main", 0, 4));
+        assert!(!confirms(&after, "main", 0, 3));
+        // One shown in another tab, beside whatever that tab has, and one that
+        // floats: neither took our slot, and waiting for them to be alone kept
+        // the slot naming a pane of another tab, which the next show then hid.
+        let far = [elsewhere, vec![pane("main", 1, 8, "beside")]].concat();
+        assert!(confirms(&far, "main", 0, 6));
+        assert!(confirms(&far, "main", 0, 7));
     }
 
     #[test]

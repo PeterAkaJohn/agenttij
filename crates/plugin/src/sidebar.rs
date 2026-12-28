@@ -567,23 +567,28 @@ impl ZellijPlugin for Sidebar {
                 // `panes::slot` believes `showing` over the list now, so without
                 // this a pane closed with Zellij's own key would hold the slot
                 // for the whole countdown and the next `Alt m` would park a pane
-                // that is not there.
+                // that is not there. Closed once its row has given up on it,
+                // which takes a few updates: the list drops a pane for one as it
+                // is suppressed, and taking that for a close lost the slot and
+                // sent the cursor to the first row.
                 let closed = self.showing.is_some_and(|(pane, _)| {
-                    self.previous_panes
-                        .iter()
-                        .any(|old| old.session == self.current_session && old.pane == pane)
-                        && !self
-                            .panes
+                    let listed = |panes: &[PaneSnapshot]| {
+                        panes
                             .iter()
-                            .any(|now| now.session == self.current_session && now.pane == pane)
+                            .any(|one| one.session == self.current_session && one.pane == pane)
+                    };
+                    listed(&self.previous_panes)
+                        && !listed(&self.panes)
+                        && self.groups.group_of(pane).is_none()
                 });
+                if closed {
+                    self.showing = None;
+                }
                 if moved {
-                    self.showing = match self.showing.filter(|_| !closed) {
+                    self.showing = match self.showing {
                         Some((pane, lives)) => {
-                            let agrees = self.panes.iter().any(|other| {
-                                other.session == self.current_session
-                                    && other.pane == pane
-                                    && !other.suppressed
+                            let agrees = self.tab.is_some_and(|tab| {
+                                panes::confirms(&self.panes, &self.current_session, tab, pane)
                             });
                             match agrees {
                                 true => None,
@@ -1361,13 +1366,16 @@ impl Sidebar {
         // A pane opened a moment ago is not a row yet — it becomes one when the
         // manifest catches up — so a selection pointing at a live pane is
         // waiting, not stale, and moving the cursor off it would undo the
-        // following that put it there.
+        // following that put it there. One the list has yet to name, or has
+        // dropped for an update, is still in its row or on screen.
         let arriving = matches!(
             self.selected.as_ref(),
             Some(Selection::Row { session, pane })
                 if self.panes.iter().any(|snapshot| {
                     snapshot.session == *session && snapshot.pane == *pane
-                })
+                }) || (*session == self.current_session
+                    && (self.groups.group_of(*pane).is_some()
+                        || self.showing.is_some_and(|(shown, _)| shown == *pane)))
         );
 
         if !still_there && !arriving {
