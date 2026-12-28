@@ -14,19 +14,41 @@ usage: register-hooks.py <install|uninstall> <settings.json> [hook-path]
 """
 
 import json
+import re
+import subprocess
 import sys
 
-# The state each hook event reports.
+# The state each hook event reports, and which of the event's kinds do.
 #
 # SubagentStop is deliberately absent: it can fire after the main turn has
 # already ended, which would revive an idle pane.
+#
+# Notification only where something waits on an answer: it also says that you
+# have not typed for a minute, which turned every finished agent into a blocked
+# one, and that a login went through.
+#
+# Nothing fires when a permission prompt is answered (measured, 2.1.358). What
+# comes next is the end of that round of tools, or Interrupt when it was Esc -
+# which no Stop follows, so the pane used to stay as it was until the next prompt.
 EVENTS = {
-    "SessionStart": "idle",
-    "UserPromptSubmit": "running",
-    "Notification": "needs-input",
-    "Stop": "done",
-    "SessionEnd": "gone",
+    "SessionStart": ("idle", "*"),
+    "UserPromptSubmit": ("running", "*"),
+    "PermissionRequest": ("asks", "*"),
+    "Notification": (
+        "needs-input",
+        "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
+    ),
+    "PostToolBatch": ("resumed", "*"),
+    "Interrupt": ("idle", "*"),
+    "Stop": ("done", "*"),
+    "SessionEnd": ("gone", "*"),
 }
+
+# An event Claude Code does not know used to cost the whole settings file
+# (before 2.1.101), and still costs a dialog as it starts. Interrupt is the
+# newest of these.
+NEWER = {"PermissionRequest", "PostToolBatch", "Interrupt"}
+NEWER_SINCE = (2, 1, 335)
 
 MARKER = "agenttij-state.sh"
 
@@ -39,16 +61,27 @@ def is_ours(entry):
     return any(MARKER in hook.get("command", "") for hook in entry.get("hooks", []))
 
 
-def entries(command):
+def entries(command, version=NEWER_SINCE):
     return {
         event: [
             {
-                "matcher": "*",
+                "matcher": matcher,
                 "hooks": [{"type": "command", "command": command(state), "timeout": 5}],
             }
         ]
-        for event, state in EVENTS.items()
+        for event, (state, matcher) in EVENTS.items()
+        if version >= NEWER_SINCE or event not in NEWER
     }
+
+
+def claude_version():
+    """The Claude Code installed here; the oldest there is when it will not say."""
+    try:
+        said = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return (0,)
+    found = re.match(r"(\d+)\.(\d+)\.(\d+)", said.stdout)
+    return tuple(map(int, found.groups())) if found else (0,)
 
 
 def register(settings, hook_path, install):
@@ -62,7 +95,8 @@ def register(settings, hook_path, install):
             del hooks[event]
 
     if install:
-        for event, entry in entries(lambda state: f"sh '{hook_path}' {state} {RESUME}").items():
+        ours = entries(lambda state: f"sh '{hook_path}' {state} {RESUME}", claude_version())
+        for event, entry in ours.items():
             hooks.setdefault(event, []).extend(entry)
 
     if not hooks:

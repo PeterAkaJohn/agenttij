@@ -1,0 +1,42 @@
+# A question answered is an agent working again, although nothing says it was
+# answered: it stayed `⚠` until the end of the turn, where `R` would have typed
+# into a working agent. `asks` and `resumed` are what the hook is told before a
+# prompt and after a round of tools.
+start layouts/agenttij-workspace.kdl --group ';;'
+report terminal_0 running
+report terminal_0 asks
+report terminal_0 needs-input
+wait 'drawn.sidebar=›⚠ *'
+
+# A subagent working meanwhile answers nothing.
+report terminal_0 resumed --agent a1
+sleep 2
+expect 'drawn.sidebar=›⚠ *'
+report terminal_0 resumed
+wait 'drawn.sidebar=›◐ *'
+
+# A subagent in the background asks once the turn is over, and only it going on
+# says its question was answered.
+report terminal_0 asks --agent a1
+report terminal_0 done
+report terminal_0 needs-input
+wait 'drawn.sidebar=›⚠ *'
+report terminal_0 resumed
+sleep 2
+expect 'drawn.sidebar=›⚠ *'
+report terminal_0 resumed --agent a1
+wait 'drawn.sidebar=›◐ *'
+
+# Esc ends the turn, unless it was a subagent's.
+report terminal_0 idle --agent a1
+sleep 2
+expect 'drawn.sidebar=›◐ *'
+report terminal_0 idle
+wait 'drawn.sidebar=›○ *'
+
+# Nothing was asked: a tool finishing late does not revive a finished agent.
+report terminal_0 done
+wait 'drawn.sidebar=›✓ *'
+report terminal_0 resumed --agent a1
+sleep 2
+expect 'drawn.sidebar=›✓ *'

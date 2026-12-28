@@ -145,9 +145,18 @@ Claude Code hook events, mapped by the argument the hook is registered with:
 |---|---|
 | `SessionStart` | `idle` |
 | `UserPromptSubmit` | `running` |
-| `Notification` | `needs-input` |
+| `PermissionRequest` | none: notes which agent of the conversation is asking |
+| `Notification`, for a permission or a question | `needs-input` |
+| `PostToolBatch` | `running`, if it was `needs-input` and that agent went on |
+| `Interrupt` | `idle` |
 | `Stop` | `done` |
 | `SessionEnd` | removes the file |
+
+Nothing fires when a permission prompt is answered (measured with Claude Code 2.1.358).
+The end of that round of tools is the first thing that says so, so an approved command that runs for a minute still shows `needs-input` for that minute.
+Esc at the prompt fires `Interrupt` and no `Stop`.
+Subagents run in the background, so the turn can end first and the question come after, and one of them finishing a tool says nothing about another's question: `PermissionRequest` and `PostToolBatch` both carry the subagent's id, and only the same one clears it.
+`Notification` also fires when nobody has typed for a minute, which used to turn every finished agent into one that needs you.
 
 `SubagentStop` is deliberately **not** registered: it can fire after the main
 turn has already ended and would revive an idle pane. (Herdr's own integration

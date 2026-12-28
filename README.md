@@ -42,7 +42,7 @@ You need:
 - Rust, with the `wasm32-wasip1` target.
 - `python3`, which the installer's helpers run on.
 
-And, for the parts that use them: `git` 2.31 or newer (worktrees, and counting what an agent changed), `zoxide` (ranking the directory picker), `ssh` (watching other machines), something like `notify-send` (notifications), and Claude Code or another agent.
+And, for the parts that use them: `git` 2.31 or newer (worktrees, and counting what an agent changed), `zoxide` (ranking the directory picker), `ssh` (watching other machines), something like `notify-send` (notifications), and Claude Code 2.1.335 or newer, or another agent.
 It is developed and tested on Linux.
 
 ```sh
@@ -605,7 +605,9 @@ agent hook ──> /tmp/agenttij/<session>.<pane>.state
 |---|---|
 | `SessionStart` | idle |
 | `UserPromptSubmit` | running |
-| `Notification` | needs input |
+| `Notification`, for a permission or a question | needs input |
+| `PostToolBatch`, from the agent `PermissionRequest` named | running again, if it needed input |
+| `Interrupt` | idle |
 | `Stop` | done, with what it left uncommitted |
 | `SessionEnd` | removed |
 
@@ -618,6 +620,7 @@ Nothing stays listed without something alive behind it: every update reconciles 
 | `/tmp/agenttij/<session>.<pane>.state` | an agent's status, written by its hook |
 | `/tmp/agenttij/<session>.<pane>.seen` | when a group was last looked at, for read and unread |
 | `/tmp/agenttij/api/` | answers to agents' requests |
+| `/tmp/agenttij/<session>.<pane>.asks` | which of a conversation's agents asked last |
 | `~/.cache/agenttij/order` | project order, names and folds |
 | `~/.cache/agenttij/sessions/<name>` | a session's groups, hosts and snapshots for restoring |
 

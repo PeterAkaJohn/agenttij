@@ -233,9 +233,13 @@ def report(a):
     the session's directory, which a scenario writes once there is one."""
     hook_env = {k: v for k, v in env(a.session).items() if k not in ("PWD", "CLAUDE_PROJECT_DIR")}
     hook_env.update(ZELLIJ_SESSION_NAME=a.elsewhere or a.session, ZELLIJ_PANE_ID=a.pane.rpartition("_")[2])
-    stdin = json.dumps({"session_id": a.conversation,
-                        "transcript_path": str(home(a.session) / f"{a.conversation}.jsonl")}) \
-        if a.conversation else ""
+    said = {}
+    if a.conversation:
+        said = {"session_id": a.conversation,
+                "transcript_path": str(home(a.session) / f"{a.conversation}.jsonl")}
+    if a.agent:
+        said["agent_id"] = a.agent
+    stdin = json.dumps(said) if said else ""
     subprocess.run(["sh", str(REPO / "plugins/agenttij/hooks/agenttij-state.sh"), a.status,
                     *([a.resume] if a.resume else [])], env=hook_env,
                    cwd=home(a.session) / a.cwd, input=stdin, text=True, check=True)
@@ -801,6 +805,7 @@ def build_parser():
                    help="where the agent works, relative to the session's directory")
     r.add_argument("--resume", help="how the agent resumes a conversation, `claude --resume`")
     r.add_argument("--conversation", help="the session id it passes the hook")
+    r.add_argument("--agent", help="the subagent it is about, when it is not the conversation")
     r.add_argument("--in", dest="elsewhere", metavar="SESSION",
                    help="the session the agent is in, when it is another the scenario made")
     command("sh", shell, ("script", None))

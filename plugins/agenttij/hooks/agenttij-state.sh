@@ -1,6 +1,11 @@
 #!/bin/sh
 # agenttij: report this pane's agent state to the sidebar.
-# usage: agenttij-state.sh <idle|running|needs-input|done|gone> [resume]
+# usage: agenttij-state.sh <idle|running|needs-input|done|gone|asks|resumed> [resume]
+#
+# `asks` and `resumed` are not states. A question goes from asked to answered
+# with nothing to say the second, so `asks` notes which of a conversation's
+# agents is asking, and `resumed` - after every round of tools - puts a pane that
+# was waiting back to running once that agent has gone on.
 #
 # `resume` is how this agent picks a conversation back up, `claude --resume`
 # say: given one, the session id the agent passes on stdin is appended to it and
@@ -16,14 +21,52 @@ j=$(cat 2>/dev/null) || j="" # read all of stdin, so the agent never blocks on u
 [ -n "${ZELLIJ_PANE_ID:-}" ] || exit 0
 
 d=/tmp/agenttij
-f="$d/$ZELLIJ_SESSION_NAME.$ZELLIJ_PANE_ID.state"
+b="$d/$ZELLIJ_SESSION_NAME.$ZELLIJ_PANE_ID"
+f="$b.state"
 
 if [ "$s" = gone ]; then
-    rm -f "$f" "${f%.state}.seen"
+    rm -f "$f" "$b.seen" "$b.asks"
     # Or the shell left behind comes back as the agent that has just exited.
     [ -n "${2:-}" ] && zellij action set-resurrect-command --clear >/dev/null 2>&1 </dev/null &
     exit 0
 fi
+
+o=""
+[ -r "$f" ] && IFS= read -r o <"$f"
+case $s in
+asks | resumed)
+    # Every round of tools ends here, on two tests, unless something was asked.
+    case $s$o in
+    asks* | resumedneeds-input*) ;;
+    *) [ -e "$b.asks" ] || exit 0 ;;
+    esac
+    # A subagent has an id and the conversation itself has none. They run at
+    # once: one of them going on says nothing about a question another asked.
+    a=""
+    case $j in *'"agent_id"'*)
+        a=${j#*'"agent_id"'}
+        a=${a#*\"}
+        a=${a%%\"*}
+        ;;
+    esac
+    if [ "$s" = asks ]; then
+        mkdir -p "$d" 2>/dev/null && printf '%s\n' "$a" >"$b.asks" 2>/dev/null
+        exit 0
+    fi
+    if [ -r "$b.asks" ]; then
+        IFS= read -r p <"$b.asks"
+        [ "$p" = "$a" ] || exit 0
+        rm -f "$b.asks"
+    fi
+    case $o in needs-input*) s=running ;; *) exit 0 ;; esac
+    ;;
+idle | running)
+    # A subagent interrupted is not the conversation interrupted.
+    case $s$j in idle*'"agent_id"'*) exit 0 ;; esac
+    # Not on `done`: a subagent in the background asks after the turn has ended.
+    [ -e "$b.asks" ] && rm -f "$b.asks"
+    ;;
+esac
 
 w="${CLAUDE_PROJECT_DIR:-$PWD}"
 
@@ -97,8 +140,6 @@ fi
 # back (0.46). Once per conversation, which the last line says: `zellij` is a
 # process and a socket, and this runs on every prompt.
 if [ -n "$u" ]; then
-    o=""
-    [ -r "$f" ] && IFS= read -r o <"$f"
     case $o in
     *"	$u") ;;
     *) zellij action set-resurrect-command --cwd "$w" -- $u >/dev/null 2>&1 </dev/null & ;;
